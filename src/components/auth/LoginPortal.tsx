@@ -163,6 +163,12 @@ export default function LoginPortal() {
       return;
     }
 
+    // Prevent collision with reserved Platform Admin email
+    if (signUpEmail.trim().toLowerCase() === 'hbprakash111@gmail.com') {
+      setErrorMsg('This email address is already in use by another account. Please use your official school email.');
+      return;
+    }
+
     setLoading(true);
 
     // Always create new school record with PENDING_APPROVAL status
