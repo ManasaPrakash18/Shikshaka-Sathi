@@ -99,7 +99,7 @@ export default function RecordsPage() {
   const student = state.students.find((s) => s.id === selectedStudentId) || filteredStudents[0] || activeStudents[0];
 
   // Toggle states requested by user
-  const [isPromoted, setIsPromoted] = useState<boolean>(true);
+  const [isPromoted, setIsPromoted] = useState<boolean>(false);
   const [isFeesPaid, setIsFeesPaid] = useState<boolean>(true);
 
   // TC Form Overrides
@@ -159,8 +159,8 @@ export default function RecordsPage() {
   const buildTCObject = (): TransferCertificate | null => {
     if (!student || !currentSchool) return null;
     const promotedText = isPromoted
-      ? 'Yes, Qualified for Promotion to Next Standard'
-      : 'No, Not Promoted (Retained in Standard)';
+      ? (language === 'kn' ? 'ಹೌದು, ಮುಂದಿನ ತರಗತಿಗೆ ಬಡ್ತಿ ಹೊಂದಿದ್ದಾರೆ (Promoted to Next Standard)' : 'Yes, Qualified for Promotion to Next Standard')
+      : (language === 'kn' ? 'ಇಲ್ಲ, ವರ್ಗಾವಣೆಗೊಂಡಿದ್ದಾರೆ / ಬಡ್ತಿ ಹೊಂದಿಲ್ಲ (Transfer Issued - Retained in Standard)' : 'No, TC Issued - Retained in Standard (Not Promoted)');
 
     const feesPaidText = isFeesPaid
       ? 'Yes, All School Dues & Fees Fully Cleared'
@@ -288,8 +288,8 @@ export default function RecordsPage() {
     if (!student || !currentSchool) return;
 
     const promotedText = isPromoted
-      ? 'Yes, Qualified for Promotion to Next Standard'
-      : 'No, Not Promoted (Retained in Standard)';
+      ? (language === 'kn' ? 'ಹೌದು, ಮುಂದಿನ ತರಗತಿಗೆ ಬಡ್ತಿ ಹೊಂದಿದ್ದಾರೆ (Promoted to Next Standard)' : 'Yes, Qualified for Promotion to Next Standard')
+      : (language === 'kn' ? 'ಇಲ್ಲ, ವರ್ಗಾವಣೆಗೊಂಡಿದ್ದಾರೆ / ಬಡ್ತಿ ಹೊಂದಿಲ್ಲ (Transfer Issued - Retained in Standard)' : 'No, TC Issued - Retained in Standard (Not Promoted)');
 
     const feesPaidText = isFeesPaid
       ? 'Yes, All School Dues & Fees Fully Cleared'

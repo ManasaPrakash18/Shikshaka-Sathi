@@ -23,12 +23,14 @@ import {
   FileText,
   Shield,
   GraduationCap,
+  Printer,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { Student, CategoryType } from '@/lib/types';
 import { validateAadhaar, validatePhone } from '@/lib/utils/validators';
+import { printStudentCorrectionCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { getStudentName, getFatherName, getSchoolName } from '@/lib/utils/kannadaNames';
 
@@ -78,6 +80,12 @@ export default function StudentsPage() {
   // Selected Student for Edit / Audit
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editReason, setEditReason] = useState('');
+  const [orderNo, setOrderNo] = useState('');
+  const [orderDate, setOrderDate] = useState('');
+  const [orderedBy, setOrderedBy] = useState('');
+  const [whoChanged, setWhoChanged] = useState('');
+  const [justEditedStudent, setJustEditedStudent] = useState<Student | null>(null);
+  const [correctionCertModalOpen, setCorrectionCertModalOpen] = useState(false);
 
   // Form State
   const initialStudentForm: Omit<Student, 'id' | 'created_at' | 'updated_at'> = {
@@ -190,7 +198,11 @@ export default function StudentsPage() {
     e.preventDefault();
     if (!selectedStudent) return;
     if (!editReason.trim()) {
-      alert('A mandatory reason is strictly required when modifying existing student records.');
+      alert(language === 'kn' ? 'ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿಗೆ ಕಡ್ಡಾಯ ಕಾರಣವನ್ನು ನಮೂದಿಸಬೇಕು.' : 'A mandatory reason is strictly required when modifying existing student records.');
+      return;
+    }
+    if (!orderNo.trim() || !orderDate.trim() || !orderedBy.trim() || !whoChanged.trim()) {
+      alert(language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು ಮತ್ತು ತಿದ್ದುಪಡಿ ಮಾಡಿದವರ ಹೆಸರು ಕಡ್ಡಾಯವಾಗಿ ನಮೂದಿಸಬೇಕು.' : 'Order No, Order Date, Who Ordered, and Who Changed are strictly mandatory fields.');
       return;
     }
 
@@ -210,23 +222,34 @@ export default function StudentsPage() {
       }
     }
 
+    const currentSavedStudent = { ...selectedStudent, ...formData };
+
     await updateStudent(
       selectedStudent.id,
       formData,
       editReason,
-      currentUser?.name || 'School Admin'
+      whoChanged.trim() || currentUser?.name || 'School Admin',
+      {
+        order_no: orderNo.trim(),
+        order_date: orderDate.trim(),
+        ordered_by: orderedBy.trim(),
+        changed_by: whoChanged.trim(),
+      }
     );
 
+    setJustEditedStudent(currentSavedStudent as Student);
     setEditModalOpen(false);
-    setSelectedStudent(null);
-    setEditReason('');
-    alert('Student updated successfully with audit history logged!');
+    setCorrectionCertModalOpen(true);
   };
 
   const openEditModal = (student: Student) => {
     setSelectedStudent(student);
     setFormData(student);
     setEditReason('');
+    setOrderNo(`ORD/${academicYear}/${student.admission_no.replace(/[^a-zA-Z0-9]/g, '')}`);
+    setOrderDate(new Date().toISOString().split('T')[0]);
+    setOrderedBy(currentSchool?.hm_name ? `${currentSchool.hm_name} (Head Teacher)` : 'Block Education Officer (BEO)');
+    setWhoChanged(currentUser?.name || 'School Admin');
     setEditModalOpen(true);
   };
 
@@ -962,25 +985,86 @@ export default function StudentsPage() {
                 </div>
               </div>
 
-              {/* MANDATORY EDIT REASON (Section 7 Requirement) */}
+              {/* MANDATORY EDIT FIELDS & AUDIT CONTROLS */}
               {editModalOpen && (
-                <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 space-y-2">
-                  <label className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-700 space-y-3.5">
+                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-extrabold text-sm">
                     <AlertTriangle className="w-4 h-4 text-amber-600" />
-                    Mandatory Reason for Student Modification *
-                  </label>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                    Department compliance mandates recording previous value, new value, reason, and timestamp for all
-                    modifications.
+                    <span>{language === 'kn' ? 'ಶಾಸನಬದ್ಧ ತಿದ್ದುಪಡಿ ವಿವರಗಳು ಮತ್ತು ಆದೇಶ ದಾಖಲೆ (ಕಡ್ಡಾಯ)' : 'Mandatory Regulatory Correction Details & Order Record *'}</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                    {language === 'kn'
+                      ? 'ಕರ್ನಾಟಕ ಶಾಲಾ ಶಿಕ್ಷಣ ಇಲಾಖೆಯ ನಿಯಮಾವಳಿಗಳ ಅನ್ವಯ, ವಿದ್ಯಾರ್ಥಿಯ ಯಾವುದೇ ವಿವರವನ್ನು ತಿದ್ದುಪಡಿ ಮಾಡುವಾಗ ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು, ಬದಲಾಯಿಸಿದವರು ಮತ್ತು ಸಕಾರಣವನ್ನು ನಮೂದಿಸುವುದು ಕಡ್ಡಾಯವಾಗಿದೆ.'
+                      : 'Per Karnataka School Education compliance, recording the Order No, Order Date, Authorizing Officer, Performer, and Reason is mandatory. Both previous and updated values will be retained, and an official Correction Certificate will be generated.'}
                   </p>
-                  <textarea
-                    rows={2}
-                    required
-                    placeholder="e.g., Parent submitted updated birth certificate / Name spelling correction"
-                    value={editReason}
-                    onChange={(e) => setEditReason(e.target.value)}
-                    className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 outline-none"
-                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                        {language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ (Order No) *' : 'Order No *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={orderNo}
+                        onChange={(e) => setOrderNo(e.target.value)}
+                        placeholder="e.g., ORD/2026/045 or BEO/CR-12"
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-mono text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                        {language === 'kn' ? 'ಆದೇಶ ದಿನಾಂಕ (Order Date) *' : 'Order Date *'}
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={orderDate}
+                        onChange={(e) => setOrderDate(e.target.value)}
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-mono text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                        {language === 'kn' ? 'ಆದೇಶ ನೀಡಿದ ಅಧಿಕಾರಿ (Who Ordered) *' : 'Who Ordered *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={orderedBy}
+                        onChange={(e) => setOrderedBy(e.target.value)}
+                        placeholder="e.g., Block Education Officer (BEO) / Head Teacher"
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                        {language === 'kn' ? 'ವಿವರಗಳನ್ನು ಬದಲಾಯಿಸಿದವರು (Who Changed Details) *' : 'Who Changed Details *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={whoChanged}
+                        onChange={(e) => setWhoChanged(e.target.value)}
+                        placeholder="e.g., Ramesh Gowda (Head Teacher)"
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-slate-900 dark:text-slate-100 outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      {language === 'kn' ? 'ತಿದ್ದುಪಡಿಯ ಕಾರಣ (Reason for Changes) *' : 'Reason for Changes *'}
+                    </label>
+                    <textarea
+                      rows={2}
+                      required
+                      placeholder="e.g., Parent submitted updated birth certificate / Aadhaar mismatch rectified as per SATS circular"
+                      value={editReason}
+                      onChange={(e) => setEditReason(e.target.value)}
+                      className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-slate-900 dark:text-slate-100 outline-none"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1068,6 +1152,11 @@ export default function StudentsPage() {
                       </div>
                       <div className="text-[11px] text-[#3977A8] dark:text-[#5B9BD5] pt-1">
                         <strong>Reason:</strong> {log.reason} (By: {log.updated_by})
+                        {log.order_no && (
+                          <div className="mt-1 text-[10px] text-slate-500 font-mono">
+                            Order: <b>{log.order_no}</b> | Date: {log.order_date || '-'} | Ordered by: <b>{log.ordered_by || '-'}</b> | Changed by: <b>{log.changed_by || log.updated_by}</b>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1075,7 +1164,25 @@ export default function StudentsPage() {
               );
             })()}
 
-            <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+              {currentSchool && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const studentLogs = state.studentAuditLogs.filter((l) => l.student_id === selectedStudent.id);
+                    printStudentCorrectionCertificate(
+                      selectedStudent,
+                      currentSchool,
+                      studentLogs,
+                      language === 'kn' ? 'kn' : 'en'
+                    );
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold text-xs shadow-sm transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  {language === 'kn' ? 'ತಿದ್ದುಪಡಿ ಪ್ರಮಾಣ ಪತ್ರ ಮುದ್ರಿಸಿ' : 'Print Correction Certificate'}
+                </button>
+              )}
               <button
                 onClick={() => setAuditModalOpen(false)}
                 className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold"
@@ -1218,6 +1325,99 @@ export default function StudentsPage() {
                 className="px-5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-200 cursor-pointer"
               >
                 Close Register
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STUDENT CORRECTION CERTIFICATE MODAL */}
+      {correctionCertModalOpen && justEditedStudent && currentSchool && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-emerald-400 dark:border-emerald-600 p-6 space-y-5 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+                <Check className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {language === 'kn' ? 'ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿ ಯಶಸ್ವಿಯಾಗಿದೆ!' : 'Student Record Successfully Updated!'}
+                </h2>
+                <p className="text-slate-500 text-xs mt-0.5">
+                  {language === 'kn'
+                    ? 'ಹಿಂದಿನ ಮತ್ತು ಹೊಸ ವಿವರಗಳನ್ನು ಆಡಿಟ್ ರಿಜಿಸ್ಟರ್‌ನಲ್ಲಿ ಭದ್ರವಾಗಿ ದಾಖಲಿಸಲಾಗಿದೆ. ಅಧಿಕೃತ ತಿದ್ದುಪಡಿ ಪ್ರಮಾಣ ಪತ್ರ ಸಿದ್ಧವಾಗಿದೆ.'
+                    : 'Previous and new values permanently retained in audit trail. Official correction certificate is ready.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">{language === 'kn' ? 'ವಿದ್ಯಾರ್ಥಿ:' : 'Student:'}</span>
+                <span className="font-bold text-slate-800 dark:text-slate-100">{justEditedStudent.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">SATS / Admission No:</span>
+                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{justEditedStudent.sats_no || justEditedStudent.admission_no}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ:' : 'Order No:'}</span>
+                <span className="font-mono text-slate-700 dark:text-slate-300">{orderNo}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{language === 'kn' ? 'ಆದೇಶ ನೀಡಿದವರು:' : 'Who Ordered:'}</span>
+                <span className="text-slate-700 dark:text-slate-300">{orderedBy}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{language === 'kn' ? 'ಬದಲಾಯಿಸಿದವರು:' : 'Changed By:'}</span>
+                <span className="text-slate-700 dark:text-slate-300">{whoChanged}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">{language === 'kn' ? 'ಕಾರಣ:' : 'Reason:'}</span>
+                <span className="text-slate-700 dark:text-slate-300 font-medium">{editReason}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setCorrectionCertModalOpen(false);
+                  setJustEditedStudent(null);
+                }}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                {language === 'kn' ? 'ಮುಚ್ಚಿ' : 'Close'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const studentLogs = state.studentAuditLogs.filter((l) => l.student_id === justEditedStudent.id);
+                  printStudentCorrectionCertificate(
+                    justEditedStudent,
+                    currentSchool,
+                    studentLogs.length > 0 ? studentLogs : [{
+                      id: `aud_${Date.now()}`,
+                      student_id: justEditedStudent.id,
+                      school_id: currentSchool.id,
+                      field_name: 'Student Record',
+                      previous_value: 'Previous Register State',
+                      updated_value: 'Amended Register State',
+                      reason: editReason,
+                      updated_by: whoChanged,
+                      timestamp: new Date().toISOString(),
+                      order_no: orderNo,
+                      order_date: orderDate,
+                      ordered_by: orderedBy,
+                      changed_by: whoChanged,
+                    }],
+                    language === 'kn' ? 'kn' : 'en'
+                  );
+                }}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md cursor-pointer transition-colors"
+              >
+                <Printer className="w-4 h-4" />
+                {language === 'kn' ? 'ತಿದ್ದುಪಡಿ ಪ್ರಮಾಣ ಪತ್ರ ಮುದ್ರಿಸಿ (Print Certificate)' : 'Print Official Correction Certificate'}
               </button>
             </div>
           </div>

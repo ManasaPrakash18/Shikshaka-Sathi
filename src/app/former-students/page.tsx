@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   UserX,
   Search,
@@ -15,6 +16,9 @@ import {
   Clock,
   X,
   ShieldCheck,
+  Download,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
@@ -24,10 +28,11 @@ import { printBilingualConfirmationCertificate } from '@/lib/pdf/officialPrintTe
 import { Student } from '@/lib/types';
 import { Printer } from 'lucide-react';
 import { toKannadaText } from '@/lib/utils/kannadaNames';
+import { downloadExcelFile } from '@/lib/pdf/documentGenerator';
 
 export default function FormerStudentsPage() {
   const { currentSchool, academicYear, userRole, currentUser } = useAuth();
-  const { state, updateFormerStudent } = useAppState();
+  const { state, updateFormerStudent, importFormerStudents } = useAppState();
   const { language } = useLanguage();
 
   // Strict role check: Platform Admin only has access to School Access Management
@@ -46,7 +51,33 @@ export default function FormerStudentsPage() {
   const [selectedFormer, setSelectedFormer] = useState<FormerStudent | null>(null);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+
+  const handleExportExcel = () => {
+    if (!currentSchool) return;
+    const exportData = filtered.map((f, idx) => ({
+      'Sl. No.': idx + 1,
+      'Student Name': f.student_name,
+      'Student Name (Kannada)': f.student_name_kannada || '',
+      'Admission No': f.original_admission_no,
+      'TC No': f.tc_no,
+      'Class at Transfer': f.class_at_transfer,
+      'Transfer Date': f.transfer_date,
+      'Academic Year': f.academic_year,
+      'Reason': f.reason,
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'FormerStudents');
+    downloadExcelFile(
+      workbook,
+      `${currentSchool.name?.replace(/\s+/g, '_')}_FormerStudents_${academicYear}.xlsx`
+    );
+  };
 
   const handlePrintFormerCertificate = (fs: FormerStudent) => {
     if (!currentSchool) return;
@@ -92,6 +123,53 @@ export default function FormerStudentsPage() {
       currentSchool.taluk,
       fs.tc_no || `TC/${fs.academic_year}/${fs.original_admission_no}`
     );
+  };
+
+  const handleImportExcel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importFile || !currentSchool) return;
+
+    try {
+      const data = await importFile.arrayBuffer();
+      const workbook = XLSX.read(data, { type: 'array' });
+      const sheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+      const jsonData = XLSX.utils.sheet_to_json<any>(sheet);
+
+      if (!jsonData || jsonData.length === 0) {
+        setImportFeedback(language === 'kn' ? 'ಫೈಲ್‌ನಲ್ಲಿ ಯಾವುದೇ ಡೇಟಾ ಕಂಡುಬಂದಿಲ್ಲ.' : 'No data found in uploaded file.');
+        return;
+      }
+
+      const parsedFormer: Omit<FormerStudent, 'id' | 'created_at' | 'updated_at'>[] = jsonData.map((row: any) => ({
+        school_id: currentSchool.id,
+        student_id: String(row['Student ID'] || row['student_id'] || `st_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`),
+        tc_id: String(row['TC ID'] || row['tc_id'] || `tc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`),
+        academic_year: row['Academic Year'] || row['academic_year'] || academicYear,
+        student_name: row['Student Name'] || row['student_name'] || row['Name'] || 'Student',
+        student_name_kannada: row['Student Name (Kannada)'] || row['name_kannada'] || '',
+        original_admission_no: String(row['Admission No'] || row['admission_no'] || row['admission_number'] || `ADM-${Date.now()}`),
+        tc_no: String(row['TC No'] || row['tc_no'] || `TC/${academicYear}/${Math.floor(1000 + Math.random() * 9000)}`),
+        class_at_transfer: Number(row['Class at Transfer'] || row['class_at_transfer'] || row['Class'] || 10),
+        transfer_date: row['Transfer Date'] || row['transfer_date'] || new Date().toISOString().split('T')[0],
+        reason: row['Reason'] || row['reason'] || 'Transfer requested by parents',
+        correction_history: [],
+      }));
+
+      const count = await importFormerStudents(parsedFormer);
+      setImportFeedback(
+        language === 'kn'
+          ? `${count} ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿಗಳ ದಾಖಲೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಆಮದು ಮಾಡಿಕೊಳ್ಳಲಾಗಿದೆ.`
+          : `Successfully imported ${count} former student records.`
+      );
+      setTimeout(() => {
+        setImportModalOpen(false);
+        setImportFile(null);
+        setImportFeedback(null);
+      }, 1500);
+    } catch (err: any) {
+      setImportFeedback(err?.message || 'Failed to parse Excel file');
+    }
   };
 
   const [editForm, setEditForm] = useState({
@@ -198,7 +276,29 @@ export default function FormerStudentsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {userRole !== 'FACULTY' && (
+            <button
+              onClick={() => {
+                setImportFile(null);
+                setImportFeedback(null);
+                setImportModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs shadow-sm cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-blue-600" />
+              <span>{language === 'kn' ? 'ಹಳೆಯ ದಾಖಲೆ ಆಮದು (Excel)' : 'Import Old Students'}</span>
+            </button>
+          )}
+
+          <button
+            onClick={handleExportExcel}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs shadow-sm cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            <span>{language === 'kn' ? 'Excel ರಫ್ತು' : 'Export Excel'}</span>
+          </button>
+
           <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             {language === 'kn' ? 'ಆಡಿಟ್ ಸಂರಕ್ಷಿತ' : 'Audit Protected'}
@@ -577,6 +677,88 @@ export default function FormerStudentsPage() {
                 {language === 'kn' ? 'ಆಡಿಟ್ ಇತಿಹಾಸ ಮುಚ್ಚಿ' : 'Close Audit Trail'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Former Students Excel Modal */}
+      {importModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 flex items-center justify-center">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
+                    {language === 'kn' ? 'ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿಗಳ ಡೇಟಾ ಆಮದು' : 'Import Former Students (Excel / CSV)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {language === 'kn' ? 'TC ಪಡೆದ ಹಳೆಯ ದಾಖಲೆಗಳನ್ನು ಒಂದೇ ಬಾರಿಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Bulk upload archived TC records directly into the database'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setImportModalOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleImportExcel} className="space-y-4 text-xs">
+              <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 space-y-1 text-slate-700 dark:text-slate-300">
+                <span className="font-bold text-blue-900 dark:text-blue-200 block">
+                  {language === 'kn' ? 'ಬೆಂಬಲಿತ ಕಾಲಮ್‌ಗಳು:' : 'Supported Excel Columns:'}
+                </span>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed font-mono">
+                  Student Name, Admission No, TC No, Class at Transfer, Transfer Date, Academic Year, Reason
+                </p>
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1.5 text-slate-700 dark:text-slate-300">
+                  {language === 'kn' ? 'Excel ಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ (.xlsx, .xls, .csv)' : 'Select Excel File (.xlsx, .xls, .csv)'}
+                </label>
+                <input
+                  type="file"
+                  required
+                  accept=".xlsx, .xls, .csv"
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) {
+                      setImportFile(e.target.files[0]);
+                      setImportFeedback(null);
+                    }
+                  }}
+                  className="w-full text-xs p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                />
+              </div>
+
+              {importFeedback && (
+                <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold text-xs border border-slate-200 dark:border-slate-700">
+                  {importFeedback}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-bold"
+                >
+                  {language === 'kn' ? 'ರದ್ದುಮಾಡಿ' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!importFile}
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{language === 'kn' ? 'ಆಮದು ಮಾಡಿ' : 'Import Now'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

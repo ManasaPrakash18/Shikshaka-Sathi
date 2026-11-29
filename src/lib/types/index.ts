@@ -127,6 +127,10 @@ export interface StudentAuditLog {
   reason: string;
   updated_by: string;
   timestamp: string;
+  order_no?: string;
+  order_date?: string;
+  ordered_by?: string;
+  changed_by?: string;
 }
 
 export interface StudentPromotionRecord {

@@ -37,6 +37,7 @@ function InnerShell({ children }: { children: React.ReactNode }) {
 
   const isPublicRoute =
     pathname?.startsWith('/activate') ||
+    pathname?.startsWith('/verify') ||
     pathname === '/terms' ||
     pathname === '/privacy';
 

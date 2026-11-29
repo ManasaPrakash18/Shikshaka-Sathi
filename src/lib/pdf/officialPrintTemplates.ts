@@ -4,7 +4,7 @@
  * from the official Teacher-Friendly CCE Karnataka system (githubversion.html).
  */
 
-import { Student, School, TransferCertificate, AssessmentRecord, CoCurricularGradeRecord } from '../types';
+import { Student, School, TransferCertificate, AssessmentRecord, CoCurricularGradeRecord, StudentAuditLog } from '../types';
 import { getDobInWords } from '../utils/dobWords';
 import { getStudentName, getFatherName, getMotherName, getSchoolName, getLocationName } from '../utils/kannadaNames';
 import { getStandardSubjects, calculateAnnualMarks, calculateGrade, getAnnualMaximumMarks } from '../cce/calculations';
@@ -52,25 +52,22 @@ export function getOfficialTransferCertificateHTML(
 
   const dobWord = getDobInWords(student.dob, lang);
 
-  // Compact payload for QR Code
-  const qrPayload = JSON.stringify({
-    title: isKn ? 'ವರ್ಗಾವಣೆ ಪ್ರಮಾಣ ಪತ್ರ' : 'TRANSFER CERTIFICATE',
-    tcNo: tc.tc_no,
-    school: getSchoolName(school, lang),
-    udise: school.udise,
+  // Base verification URL pointing to the live portal's /verify endpoint
+  const hostUrl = typeof window !== 'undefined' ? window.location.origin : 'https://shikshakasathi.vercel.app';
+  const verifyParams = new URLSearchParams({
+    type: 'TC',
+    tcNo: tc.tc_no || '',
+    udise: school.udise || '',
+    admNo: student.admission_no || '',
     student: getStudentName(student, lang),
     father: getFatherName(student, lang),
-    dob: student.dob,
-    dobWords: dobWord,
-    admNo: student.admission_no,
+    dob: student.dob || '',
+    promoted: tc.whether_promoted || '',
     sats: student.sats_no || '',
-    pen: student.pen_no || '',
-    class: `${student.class_number} (${student.section})`,
-    promoted: tc.whether_promoted,
-    issueDate: tc.tc_issue_date,
   });
+  const verifyUrl = `${hostUrl}/verify?${verifyParams.toString()}`;
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=190x190&ecc=M&data=${encodeURIComponent(qrPayload)}`;
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=190x190&ecc=M&data=${encodeURIComponent(verifyUrl)}`;
 
   const field = (label: string, val: string | number | undefined | null) =>
     `<div class="fld"><span class="lbl">${esc(label)}</span><span class="ans">${val ? esc(val) : '&nbsp;'}</span></div>`;
@@ -145,39 +142,41 @@ export function getOfficialTransferCertificateHTML(
   </div>`;
 
   const css = `
-    @page { size: A4 portrait; margin: 5mm !important; }
+    @page { size: A4 portrait; margin: 4mm !important; }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0 !important; padding: 0 !important; }
-    body { font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; color: #111; background: #fff; font-size: 10.35px; line-height: 1.12; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .sheet { width: 100%; max-width: 200mm; height: 286mm; margin: auto; overflow: hidden; background: #fff; }
-    .top { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; align-items: start; font-size: 9.4px; min-height: 16mm; }
-    .top .center { text-align: center; font-weight: 700; font-size: 11.4px; }
-    .top .emblem { display: block; width: 14mm; height: 12mm; object-fit: contain; margin: 2px auto 0; }
+    body { font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; color: #111; background: #fff; font-size: 10px; line-height: 1.1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .sheet { width: 100%; max-width: 196mm; height: 284mm; max-height: 284mm; margin: 0 auto; overflow: hidden; background: #fff; display: flex; flex-direction: column; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
+    .top { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; align-items: start; font-size: 9px; min-height: 15mm; }
+    .top .center { text-align: center; font-weight: 700; font-size: 11px; }
+    .top .emblem { display: block; width: 13mm; height: 11mm; object-fit: contain; margin: 1px auto 0; }
     .top .right { text-align: left; }
-    .dots { border-bottom: 1px dotted #444; display: inline-block; min-width: 80px; height: 13px; vertical-align: bottom; }
+    .dots { border-bottom: 1px dotted #444; display: inline-block; min-width: 80px; height: 12px; vertical-align: bottom; }
     .title { text-align: center; margin: 0 0 1px; }
-    .title span { display: inline-block; border: 1.4px solid #333; border-radius: 8px; padding: 2px 14px; font-size: 19px; font-weight: 800; }
-    .type { text-align: center; font-size: 9px; margin: 1px 0; }
-    .intro { text-align: center; font-size: 8.8px; margin: 1px 0 3px; }
-    .table { border-left: 1.25px solid #333; border-top: 1.25px solid #333; }
+    .title span { display: inline-block; border: 1.4px solid #333; border-radius: 6px; padding: 1px 12px; font-size: 17px; font-weight: 800; }
+    .type { text-align: center; font-size: 8.5px; margin: 1px 0; }
+    .intro { text-align: center; font-size: 8.2px; margin: 1px 0 2px; }
+    .table { border-left: 1.2px solid #333; border-top: 1.2px solid #333; }
     .orow { display: grid; grid-template-columns: 1fr 1fr; }
     .orow.one { grid-template-columns: 1fr; }
-    .ocell { min-height: 5.15mm; border-right: 1.25px solid #333; border-bottom: 1.25px solid #333; padding: 2px 4px; display: flex; align-items: center; }
-    .fld { display: flex; align-items: flex-end; gap: 5px; width: 100%; }
+    .ocell { min-height: 4.8mm; border-right: 1.2px solid #333; border-bottom: 1.2px solid #333; padding: 1.5px 3.5px; display: flex; align-items: center; }
+    .fld { display: flex; align-items: flex-end; gap: 4px; width: 100%; font-size: 9.6px; }
     .lbl { font-weight: 700; white-space: normal; }
     .ans { flex: 1; min-width: 20px; font-weight: 500; word-break: break-word; }
     .dobword { padding-top: 1px; margin-top: 1px; border-top: 1px dotted #999; width: 100%; }
-    .cert { margin-top: 2px; text-align: center; }
-    .cert h3 { margin: 0 0 1px; font-size: 11.5px; text-decoration: underline; }
-    .cert p { margin: 0; text-align: justify; font-size: 8.8px; line-height: 1.12; }
-    .bottom { display: grid; grid-template-columns: 1fr 39mm; gap: 9px; align-items: end; margin-top: 2.5mm; padding-top: 1px; }
-    .qr { text-align: center; font-size: 7.8px; }
-    .qr img { width: 24mm; height: 24mm; border: 1px solid #555; padding: 2px; display: block; margin: 0 auto 2px; }
-    .note { font-size: 7.8px; text-align: justify; line-height: 1.1; }
-    .sigonly { display: flex; justify-content: flex-end; margin-top: 4px; font-size: 9px; font-weight: 700; }
-    .sig { width: 62mm; text-align: center; border-top: 1px solid #333; padding-top: 3px; }
+    .cert { margin-top: 1.5px; text-align: center; }
+    .cert h3 { margin: 0 0 1px; font-size: 11px; text-decoration: underline; }
+    .cert p { margin: 0; text-align: justify; font-size: 8.4px; line-height: 1.1; }
+    .bottom { display: grid; grid-template-columns: 1fr 36mm; gap: 8px; align-items: end; margin-top: 1.5mm; padding-top: 1px; }
+    .qr { text-align: center; font-size: 7.5px; }
+    .qr img { width: 22mm; height: 22mm; border: 1px solid #555; padding: 1.5px; display: block; margin: 0 auto 1px; }
+    .note { font-size: 7.5px; text-align: justify; line-height: 1.08; }
+    .sigonly { display: flex; justify-content: flex-end; margin-top: 2px; font-size: 8.8px; font-weight: 700; }
+    .sig { width: 60mm; text-align: center; border-top: 1px solid #333; padding-top: 2px; }
     @media print {
-      body { width: 210mm; height: 297mm; overflow: hidden; }
+      html, body { width: 210mm; height: 297mm; overflow: hidden; margin: 0 !important; padding: 0 !important; }
+      .sheet { width: 196mm !important; height: 284mm !important; max-height: 284mm !important; overflow: hidden !important; page-break-after: avoid !important; break-after: avoid-page !important; }
+    }
       .sheet { height: 286mm !important; }
     }
   `;
@@ -283,8 +282,12 @@ export function getOfficialBilingualCertificateHTML(
     `Date: ${dateStr}`,
   ].join('\n');
 
-  const qrKn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(knPayload)}`;
-  const qrEn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(enPayload)}`;
+  const hostUrl = typeof window !== 'undefined' ? window.location.origin : 'https://shikshakasathi.vercel.app';
+  const verifyUrlKn = `${hostUrl}/verify?type=STUDY&certNo=${encodeURIComponent(cNo)}&udise=${encodeURIComponent(school.udise)}&admNo=${encodeURIComponent(student.admission_no)}&lang=kn`;
+  const verifyUrlEn = `${hostUrl}/verify?type=STUDY&certNo=${encodeURIComponent(cNo)}&udise=${encodeURIComponent(school.udise)}&admNo=${encodeURIComponent(student.admission_no)}&lang=en`;
+
+  const qrKn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verifyUrlKn)}`;
+  const qrEn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verifyUrlEn)}`;
 
   const panel = (L: 'kn' | 'en', qrUrl: string) => {
     const isKn = L === 'kn';
@@ -582,28 +585,28 @@ export function getOfficialProgressCardHTML(
   </div>`;
 
   const css = `
-    @page { size: A4 portrait; margin: 7mm; }
+    @page { size: A4 portrait; margin: 5mm !important; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; }
-    body { width: 100%; height: 283mm; max-height: 283mm; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .pc-card { width: 190mm; max-width: 190mm; min-height: 278mm; height: 278mm; max-height: 278mm; margin: 0 auto; border: 1.2px solid #555; padding: 4.5mm 4.5mm 18mm; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; }
-    .pc-card > h2 { text-align: center; width: 100%; margin: 0 0 1mm; font-size: 15px; line-height: 1.1; font-weight: 800; }
-    .pc-card > h3 { text-align: center; width: 100%; margin: 0 0 2mm; font-size: 13.5px; font-weight: 700; color: #1e3a8a; }
-    .pc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5mm 6mm; margin: 1mm 0 2.5mm; font-size: 11px; line-height: 1.25; border: 1px solid #94a3b8; padding: 2mm 3mm; border-radius: 4px; background: #f8fafc; }
+    body { width: 100%; height: 284mm; max-height: 284mm; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pc-card { width: 194mm; max-width: 194mm; height: 282mm; max-height: 282mm; margin: 0 auto; border: 1.2px solid #555; padding: 3.5mm 3.5mm 16mm; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-inside: avoid; break-inside: avoid; }
+    .pc-card > h2 { text-align: center; width: 100%; margin: 0 0 1mm; font-size: 14px; line-height: 1.1; font-weight: 800; }
+    .pc-card > h3 { text-align: center; width: 100%; margin: 0 0 1.5mm; font-size: 12.5px; font-weight: 700; color: #1e3a8a; }
+    .pc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin: 1mm 0 2mm; font-size: 10px; line-height: 1.2; border: 1px solid #94a3b8; padding: 1.5mm 2.5mm; border-radius: 4px; background: #f8fafc; }
     .pc-meta b { font-weight: 700; }
-    table, .pc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10.5px; }
-    th, td, .pc-table th, .pc-table td { border: 1px solid #64748b; padding: 3.5mm 0.45mm; text-align: center; vertical-align: middle; line-height: 1.15; word-break: break-word; }
+    table, .pc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.8px; }
+    th, td, .pc-table th, .pc-table td { border: 1px solid #64748b; padding: 2.8mm 0.4mm; text-align: center; vertical-align: middle; line-height: 1.12; word-break: break-word; }
     .pc-table th { background: #f1f5f9; font-weight: 700; }
     .pc-table th:first-child, .pc-table td:first-child { width: 20%; text-align: left; padding-left: 2mm; }
     .pc-subject { font-weight: 700; }
-    .pc-table-910 { font-size: 7.2px !important; }
-    .pc-table-910 th, .pc-table-910 td { padding: 2.2mm 0.15mm !important; font-size: 7.2px !important; line-height: 1.1 !important; }
+    .pc-table-910 { font-size: 7px !important; }
+    .pc-table-910 th, .pc-table-910 td { padding: 1.8mm 0.15mm !important; font-size: 7px !important; line-height: 1.08 !important; }
     .pc-table-910 th:first-child, .pc-table-910 td:first-child { width: 16% !important; }
-    .pc-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5mm 6mm; margin-top: 2.5mm; padding: 2mm 3mm; font-size: 11px; font-weight: 700; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; }
-    .pc-sign { display: flex; justify-content: space-between; position: absolute; left: 4.5mm; right: 4.5mm; bottom: 4.5mm; margin: 0; padding-top: 2mm; font-size: 11px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
+    .pc-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin-top: 2mm; padding: 1.5mm 2.5mm; font-size: 10px; font-weight: 700; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; }
+    .pc-sign { display: flex; justify-content: space-between; position: absolute; left: 3.5mm; right: 3.5mm; bottom: 3.5mm; margin: 0; padding-top: 1.5mm; font-size: 10px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
     @media print {
-      body { width: 210mm; height: 297mm; overflow: hidden; }
-      .pc-card { height: 278mm !important; }
+      html, body { width: 210mm; height: 297mm; overflow: hidden; margin: 0 !important; padding: 0 !important; }
+      .pc-card { width: 194mm !important; height: 282mm !important; max-height: 282mm !important; overflow: hidden !important; page-break-after: avoid !important; break-after: avoid-page !important; }
     }
   `;
 
@@ -861,4 +864,165 @@ export function printMarksEntryRegister(
 </html>`;
 
   openPrintWindow('Marks Entry Register', html);
+}
+
+/**
+ * 5. STUDENT DATA CORRECTION CERTIFICATE (ತಿದ್ದುಪಡಿ ದೃಢೀಕರಣ ಪತ್ರ)
+ * Official Karnataka Education Department Certificate certifying corrections made to
+ * a student's permanent school register according to government / administrative orders.
+ */
+export function getStudentCorrectionCertificateHTML(
+  student: Student,
+  school: School,
+  auditLogs: StudentAuditLog[],
+  lang: 'kn' | 'en' = 'kn',
+  forDirectPrint = false
+): string {
+  const isKn = lang === 'kn';
+  const title = isKn ? 'ದಾಖಲಾತಿ ತಿದ್ದುಪಡಿ ಪ್ರಮಾಣ ಪತ್ರ' : 'STUDENT RECORD CORRECTION CERTIFICATE';
+  const certDate = auditLogs[0]?.timestamp ? auditLogs[0].timestamp.split('T')[0] : new Date().toISOString().split('T')[0];
+  const orderNo = auditLogs[0]?.order_no || 'ORD/' + (student.sats_no || student.admission_no);
+  const orderDate = auditLogs[0]?.order_date || certDate;
+  const orderedBy = auditLogs[0]?.ordered_by || (isKn ? 'ಸಕ್ಷಮ ಪ್ರಾಧಿಕಾರ' : 'Competent Authority');
+  const changedBy = auditLogs[0]?.changed_by || auditLogs[0]?.updated_by || (isKn ? 'ಮುಖ್ಯೋಪಾಧ್ಯಾಯರು' : 'Head Teacher');
+  const reason = auditLogs[0]?.reason || (isKn ? 'ಪೋಷಕರ ಕೋರಿಕೆ / ದಾಖಲೆಗಳ ಪರಿಶೀಲನೆ ಮೇರೆಗೆ' : 'Parent request / official verification');
+
+  const rows = auditLogs.map((log, idx) => `
+    <tr>
+      <td style="text-align: center;">${idx + 1}</td>
+      <td style="font-weight: 700; text-transform: capitalize;">${esc(log.field_name.replace(/_/g, ' '))}</td>
+      <td style="color: #b91c1c; text-decoration: line-through;">${esc(log.previous_value || '-')}</td>
+      <td style="color: #15803d; font-weight: 700;">${esc(log.updated_value || '-')}</td>
+      <td>${esc(log.reason || reason)}</td>
+    </tr>
+  `).join('');
+
+  const bodyInner = `
+  <div class="sheet">
+    <div class="top-header">
+      <div class="dept">${isKn ? 'ಶಾಲಾ ಶಿಕ್ಷಣ ಮತ್ತು ಸಾಕ್ಷರತಾ ಇಲಾಖೆ — ಕರ್ನಾಟಕ ಸರ್ಕಾರ' : 'DEPARTMENT OF SCHOOL EDUCATION & LITERACY — GOVERNMENT OF KARNATAKA'}</div>
+      <div class="sub">${isKn ? 'ವಿದ್ಯಾರ್ಥಿ ದಾಖಲಾತಿ ತಿದ್ದುಪಡಿ ಮತ್ತು ಸತ್ಯಾಪನಾ ಪ್ರಮಾಣ ಪತ್ರ' : 'STUDENT ENROLMENT CORRECTION & VERIFICATION CERTIFICATE'}</div>
+      <h2 class="sch-name">${esc(isKn && school.name_kannada ? school.name_kannada : school.name)}</h2>
+      <div class="sch-sub">UDISE: <b>${esc(school.udise)}</b> | ${esc(school.taluk)}, ${esc(school.district)}</div>
+    </div>
+
+    <div class="title-bar">
+      <span>${esc(title)}</span>
+    </div>
+
+    <div class="meta-box">
+      <div class="grid">
+        <div><b>${isKn ? 'ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು:' : 'Student Name:'}</b> ${esc(isKn && student.name_kannada ? student.name_kannada : student.name)}</div>
+        <div><b>${isKn ? 'ಪ್ರವೇಶ ಸಂಖ್ಯೆ:' : 'Admission No:'}</b> ${esc(student.admission_no)}</div>
+        <div><b>SATS ಸಂಖ್ಯೆ:</b> ${esc(student.sats_no || '-')}</div>
+        <div><b>PEN ಸಂಖ್ಯೆ:</b> ${esc(student.pen_no || '-')}</div>
+        <div><b>${isKn ? 'ತರಗತಿ / ವಿಭಾಗ:' : 'Class / Section:'}</b> ${student.class_number} - ${esc(student.section)}</div>
+        <div><b>${isKn ? 'ಜನ್ಮ ದಿನಾಂಕ:' : 'Date of Birth:'}</b> ${esc(student.dob)}</div>
+        <div><b>${isKn ? 'ಆದೇಶ ಸಂಖ್ಯೆ:' : 'Order No:'}</b> ${esc(orderNo)}</div>
+        <div><b>${isKn ? 'ಆದೇಶ ದಿನಾಂಕ:' : 'Order Date:'}</b> ${esc(orderDate)}</div>
+        <div><b>${isKn ? 'ಆದೇಶ ನೀಡಿದವರು:' : 'Ordered By:'}</b> ${esc(orderedBy)}</div>
+        <div><b>${isKn ? 'ತಿದ್ದುಪಡಿ ಮಾಡಿದವರು:' : 'Changed By:'}</b> ${esc(changedBy)}</div>
+      </div>
+    </div>
+
+    <div class="intro-p">
+      ${isKn
+        ? `ಮೇಲ್ಕಂಡ ಆದೇಶ ಸಂಖ್ಯೆ ಹಾಗೂ ಸಕ್ಷಮ ಪ್ರಾಧಿಕಾರದ ನಿರ್ದೇಶನದಂತೆ, ಶಾಲಾ ದಾಖಲಾತಿ ವಹಿಯಲ್ಲಿ ಮತ್ತು ಕರ್ನಾಟಕ SATS ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಈ ಕೆಳಕಂಡ ಬದಲಾವಣೆಗಳನ್ನು ಅಧಿಕೃತವಾಗಿ ದಾಖಲಿಸಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ.`
+        : `Pursuant to the official order specified above and authorization of the Competent Authority, the following corrections have been officially effected in the School General Register and SATS database.`}
+    </div>
+
+    <table class="corr-table">
+      <thead>
+        <tr>
+          <th style="width: 8%;">${isKn ? 'ಕ್ರಮ ಸಂಖ್ಯೆ' : 'Sl. No.'}</th>
+          <th style="width: 25%;">${isKn ? 'ತಿದ್ದುಪಡಿ ಕ್ಷೇತ್ರ' : 'Field Corrected'}</th>
+          <th style="width: 25%;">${isKn ? 'ಹಿಂದಿನ ವಿವರ (Previous)' : 'Previous Value'}</th>
+          <th style="width: 25%;">${isKn ? 'ಹೊಸ ವಿವರ (Updated)' : 'Corrected Value'}</th>
+          <th style="width: 17%;">${isKn ? 'ಕಾರಣ' : 'Reason'}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+
+    <div class="cert-box">
+      <p>
+        ${isKn
+          ? 'ಈ ಪ್ರಮಾಣ ಪತ್ರದಲ್ಲಿ ನಮೂದಿಸಿರುವ ತಿದ್ದುಪಡಿಗಳು ಶಾಲೆಯ ಮೂಲ ಸತ್ಯಾಪಿತ ದಾಖಲೆಗಳು ಮತ್ತು ಸಂಬಂಧಪಟ್ಟ ಪ್ರಾಧಿಕಾರದ ಲಿಖಿತ ಆದೇಶಕ್ಕೆ ಅನುಗುಣವಾಗಿರುತ್ತವೆ ಎಂದು ಪ್ರಮಾಣೀಕರಿಸಲಾಗಿದೆ.'
+          : 'Certified that the corrections listed above have been verified with primary official documents and administrative orders and permanently recorded in the school registry.'}
+      </p>
+    </div>
+
+    <div class="sign-area">
+      <div class="s-left">
+        <div><b>${isKn ? 'ದಿನಾಂಕ:' : 'Date:'}</b> ${certDate}</div>
+        <div><b>${isKn ? 'ಸ್ಥಳ:' : 'Place:'}</b> ${esc(school.taluk)}</div>
+      </div>
+      <div class="s-right">
+        <div class="seal-line">${isKn ? 'ಮುಖ್ಯೋಪಾಧ್ಯಾಯರ ಸಹಿ ಮತ್ತು ಶಾಲಾ ಮೊಹರು' : 'Head Teacher Signature & School Seal'}</div>
+        <div class="seal-sub">${esc(school.hm_name)}</div>
+      </div>
+    </div>
+  </div>`;
+
+  const css = `
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; color: #111; font-size: 11px; }
+    .sheet { width: 100%; max-width: 190mm; margin: 0 auto; padding: 5mm; border: 1.5px solid #333; background: #fff; }
+    .top-header { text-align: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 3mm; margin-bottom: 3mm; }
+    .dept { font-size: 11px; font-weight: 700; color: #1e3a8a; }
+    .sub { font-size: 10px; color: #475569; margin: 1px 0; }
+    .sch-name { font-size: 16px; font-weight: 800; margin: 2mm 0 1mm; color: #0f172a; }
+    .sch-sub { font-size: 10.5px; color: #334155; }
+    .title-bar { text-align: center; margin: 3mm 0; }
+    .title-bar span { display: inline-block; padding: 3px 18px; border: 1.5px solid #1e3a8a; border-radius: 6px; font-size: 14px; font-weight: 800; background: #eff6ff; color: #1e3a8a; }
+    .meta-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 3mm; background: #f8fafc; margin-bottom: 3mm; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 6mm; font-size: 11px; }
+    .intro-p { font-size: 11px; line-height: 1.4; margin: 3mm 0; text-align: justify; }
+    .corr-table { width: 100%; border-collapse: collapse; margin: 3mm 0; font-size: 10.5px; }
+    .corr-table th, .corr-table td { border: 1px solid #64748b; padding: 2.5mm 3mm; vertical-align: middle; }
+    .corr-table th { background: #f1f5f9; font-weight: 700; text-align: left; }
+    .cert-box { border-left: 3px solid #1e3a8a; padding: 2.5mm 4mm; background: #f8fafc; margin: 4mm 0; font-size: 10.5px; line-height: 1.4; }
+    .sign-area { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10mm; padding-top: 2mm; }
+    .s-left { font-size: 11px; line-height: 1.6; }
+    .s-right { text-align: center; }
+    .seal-line { border-top: 1.5px solid #333; width: 65mm; padding-top: 2mm; font-weight: 700; font-size: 11px; }
+    .seal-sub { font-size: 10px; color: #475569; margin-top: 1mm; }
+    @media print {
+      body { width: 210mm; height: 297mm; }
+    }
+  `;
+
+  if (!forDirectPrint) {
+    return `<style>${css}</style>${bodyInner}`;
+  }
+
+  return `<!doctype html>
+<html lang="${isKn ? 'kn' : 'en'}">
+<head>
+  <meta charset="utf-8">
+  <title>${esc(title)} - ${esc(student.name)}</title>
+  <style>${css}</style>
+</head>
+<body>
+  ${bodyInner}
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 350);
+    };
+  </script>
+</body>
+</html>`;
+}
+
+export function printStudentCorrectionCertificate(
+  student: Student,
+  school: School,
+  auditLogs: StudentAuditLog[],
+  lang: 'kn' | 'en' = 'kn'
+) {
+  const html = getStudentCorrectionCertificateHTML(student, school, auditLogs, lang, true);
+  openPrintWindow(lang === 'kn' ? 'ತಿದ್ದುಪಡಿ ಪ್ರಮಾಣ ಪತ್ರ' : 'Correction Certificate', html);
 }

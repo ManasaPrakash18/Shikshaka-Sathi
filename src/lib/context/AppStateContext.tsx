@@ -50,7 +50,8 @@ interface AppStateContextType {
     id: string,
     updatedData: Partial<Student>,
     reason: string,
-    updatedBy: string
+    updatedBy: string,
+    orderMeta?: { order_no?: string; order_date?: string; ordered_by?: string; changed_by?: string }
   ) => Promise<void>;
   importStudents: (studentsList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[]) => Promise<number>;
   promoteStudents: (
@@ -79,6 +80,7 @@ interface AppStateContextType {
     reason: string,
     updatedBy: string
   ) => Promise<void>;
+  importFormerStudents: (formerList: Omit<FormerStudent, 'id' | 'created_at' | 'updated_at'>[]) => Promise<number>;
   issueStudyCertificate: (cert: Omit<StudyCertificate, 'id' | 'created_at'>) => Promise<StudyCertificate>;
   // Platform Admin School Management
   registerSchool: (school: Omit<School, 'id' | 'created_at' | 'updated_at'>) => Promise<School>;
@@ -186,7 +188,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     id: string,
     updatedData: Partial<Student>,
     reason: string,
-    updatedBy: string
+    updatedBy: string,
+    orderMeta?: { order_no?: string; order_date?: string; ordered_by?: string; changed_by?: string }
   ): Promise<void> => {
     const existing = state.students.find((s) => s.id === id);
     if (!existing) return;
@@ -205,6 +208,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           reason: reason || 'Information update',
           updated_by: updatedBy || 'School Admin',
           timestamp: new Date().toISOString(),
+          order_no: orderMeta?.order_no || '',
+          order_date: orderMeta?.order_date || new Date().toISOString().split('T')[0],
+          ordered_by: orderMeta?.ordered_by || '',
+          changed_by: orderMeta?.changed_by || updatedBy || 'School Admin',
         });
       }
     });
@@ -588,6 +595,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  // 9c. IMPORT FORMER STUDENTS (EXCEL / BULK CSV)
+  const importFormerStudents = async (
+    formerList: Omit<FormerStudent, 'id' | 'created_at' | 'updated_at'>[]
+  ): Promise<number> => {
+    const newFormer: FormerStudent[] = formerList.map((f, idx) => ({
+      ...f,
+      id: `former_imp_${Date.now()}_${idx}`,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }));
+
+    await persistAndNotify((prev) => ({
+      ...prev,
+      formerStudents: [...newFormer, ...prev.formerStudents],
+    }));
+
+    return newFormer.length;
+  };
+
   // 10. STUDY CERTIFICATE
   const issueStudyCertificate = async (
     certData: Omit<StudyCertificate, 'id' | 'created_at'>
@@ -845,6 +871,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         addGalleryItem,
         finalizeTransferCertificate,
         updateFormerStudent,
+        importFormerStudents,
         issueStudyCertificate,
         registerSchool,
         approveSchool,

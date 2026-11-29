@@ -290,33 +290,92 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginWithSupabase = async (
-    email: string,
+    emailOrUdise: string,
     pass: string
   ): Promise<{ success: boolean; error?: string }> => {
     try {
-      const cleanEmail = email.trim();
+      const cleanInput = emailOrUdise.trim();
       const state = await erpLocalDB.loadState();
+      const isUdise = /^\d{11}$/.test(cleanInput);
 
-      // Find matching user locally or in cloud
-      let matchingUser = state.users.find(
-        (u) => u.email && u.email.toLowerCase() === cleanEmail.toLowerCase()
-      );
+      let cleanEmail = cleanInput;
+      let matchingUser: User | undefined;
 
-      if (!matchingUser && isSupabaseConfigured()) {
-        try {
-          const client = getSupabaseClient();
-          const { data } = await client
-            .from('users')
-            .select('*')
-            .ilike('email', cleanEmail)
-            .limit(1)
-            .maybeSingle();
-          if (data) {
-            matchingUser = data as User;
-            state.users.push(matchingUser);
-            await erpLocalDB.persistState(state);
-          }
-        } catch {}
+      // If logging in via 11-digit UDISE (Headmaster / School Admin only)
+      if (isUdise) {
+        let matchingSchool = state.schools.find((s) => s.udise === cleanInput);
+        if (!matchingSchool && isSupabaseConfigured()) {
+          try {
+            const client = getSupabaseClient();
+            const { data } = await client.from('schools').select('*').eq('udise', cleanInput).maybeSingle();
+            if (data) {
+              matchingSchool = data as School;
+              state.schools.push(matchingSchool);
+              await erpLocalDB.persistState(state);
+            }
+          } catch {}
+        }
+
+        if (!matchingSchool) {
+          return {
+            success: false,
+            error: `No school found registered with UDISE code ${cleanInput}. Please verify your 11-digit school code.`,
+          };
+        }
+
+        // Find the Headmaster / School Admin linked to this school
+        matchingUser = state.users.find(
+          (u) => u.school_id === matchingSchool!.id && u.role === 'SCHOOL_ADMIN'
+        );
+
+        if (!matchingUser && isSupabaseConfigured()) {
+          try {
+            const client = getSupabaseClient();
+            const { data } = await client
+              .from('users')
+              .select('*')
+              .eq('school_id', matchingSchool.id)
+              .eq('role', 'SCHOOL_ADMIN')
+              .limit(1)
+              .maybeSingle();
+            if (data) {
+              matchingUser = data as User;
+              state.users.push(matchingUser);
+              await erpLocalDB.persistState(state);
+            }
+          } catch {}
+        }
+
+        if (!matchingUser || !matchingUser.email) {
+          return {
+            success: false,
+            error: `No Headmaster account found for school ${matchingSchool.name} (${cleanInput}). Please check with administration.`,
+          };
+        }
+
+        cleanEmail = matchingUser.email;
+      } else {
+        // Find matching user locally or in cloud by email
+        matchingUser = state.users.find(
+          (u) => u.email && u.email.toLowerCase() === cleanEmail.toLowerCase()
+        );
+
+        if (!matchingUser && isSupabaseConfigured()) {
+          try {
+            const client = getSupabaseClient();
+            const { data } = await client
+              .from('users')
+              .select('*')
+              .ilike('email', cleanEmail)
+              .limit(1)
+              .maybeSingle();
+            if (data) {
+              matchingUser = data as User;
+              state.users.push(matchingUser);
+              await erpLocalDB.persistState(state);
+            }
+          } catch {}
+        }
       }
 
       // Check if user's school is PENDING_APPROVAL or REVOKED
