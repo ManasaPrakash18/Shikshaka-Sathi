@@ -34,11 +34,10 @@ export default function LoginPortal() {
   const { switchRole, loginWithSupabase, signUpWithSupabase, resetPassword } = useAuth();
   const { language } = useLanguage();
 
-  // Active tab: SIGN_IN | REGISTER | PERSONAS | FORGOT_PASSWORD
+  // Active tab: SIGN_IN | REGISTER | FORGOT_PASSWORD
   const [activeTab, setActiveTab] = useState<'SIGN_IN' | 'REGISTER' | 'FORGOT_PASSWORD'>('SIGN_IN');
-  const [loginMode, setLoginMode] = useState<'UDISE' | 'EMAIL'>('UDISE');
 
-  // Sign In state
+  // Sign In state: Single input for either UDISE (HM) or Email (Faculty / System)
   const [signInIdentifier, setSignInIdentifier] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
   const [showSignInPassword, setShowSignInPassword] = useState(false);
@@ -67,7 +66,7 @@ export default function LoginPortal() {
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Sign In Handler
+  // Unified Sign In Handler
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -75,16 +74,7 @@ export default function LoginPortal() {
 
     const cleanInput = signInIdentifier.trim();
     if (!cleanInput || !signInPassword) {
-      setErrorMsg(
-        loginMode === 'UDISE'
-          ? 'Please enter your 11-digit School UDISE code and password.'
-          : 'Please enter your official email address and password.'
-      );
-      return;
-    }
-
-    if (loginMode === 'UDISE' && !/^\d{11}$/.test(cleanInput)) {
-      setErrorMsg('School UDISE code must be exactly 11 digits (e.g. 29260100101).');
+      setErrorMsg('Please enter your School UDISE code or Email address, along with your password.');
       return;
     }
 
@@ -225,10 +215,9 @@ export default function LoginPortal() {
 
     if (res.success) {
       setSuccessMsg(
-        `School registration submitted successfully! Your UDISE Code is ${cleanUdise}. Your application is now PENDING review and approval by the Platform Admin. Once approved, Headmasters log in using this 11-digit UDISE code.`
+        `School registration submitted successfully! Your UDISE Code is ${cleanUdise}. Your application is now pending review and verification. Once verified, Headmasters log in using this 11-digit UDISE code.`
       );
       setActiveTab('SIGN_IN');
-      setLoginMode('UDISE');
       setSignInIdentifier(cleanUdise);
     } else {
       setErrorMsg(res.error || 'Failed to submit school registration.');
@@ -339,92 +328,46 @@ export default function LoginPortal() {
                 Sign In to Shikshaka Sathi
               </h2>
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-                Unified Karnataka School Education & CCE Portal
+                Enter your School UDISE Code or Email Address
               </p>
             </div>
 
-            {/* Role / Login Mode Selector: UDISE for Headmasters, Email for Faculty & Admin */}
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginMode('UDISE');
-                  setSignInIdentifier('');
-                  setErrorMsg('');
-                }}
-                className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  loginMode === 'UDISE'
-                    ? 'bg-[#16284F] text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <School className="w-3.5 h-3.5" />
-                <span>Headmaster (UDISE)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginMode('EMAIL');
-                  setSignInIdentifier('');
-                  setErrorMsg('');
-                }}
-                className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  loginMode === 'EMAIL'
-                    ? 'bg-[#16284F] text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Faculty / Admin (Email)</span>
-              </button>
+            {/* Teacher activation reminder */}
+            <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 flex items-start gap-2.5">
+              <GraduationCap className="w-4 h-4 shrink-0 text-[#2563EB] mt-0.5" />
+              <div>
+                <strong>First time logging in as a Teacher?</strong>
+                <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 mt-0.5">
+                  Teachers receive an activation code from their Headmaster. Once activated, enter your credentials below.
+                </p>
+                <a
+                  href="/activate"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563EB] hover:underline mt-1.5 cursor-pointer"
+                >
+                  Activate Teacher Account →
+                </a>
+              </div>
             </div>
-
-            {/* Note for Teachers */}
-            {loginMode === 'EMAIL' && (
-              <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 flex items-start gap-2.5">
-                <GraduationCap className="w-4 h-4 shrink-0 text-[#2563EB] mt-0.5" />
-                <div>
-                  <strong>Are you a Teaching Faculty?</strong>
-                  <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 mt-0.5">
-                    Teachers receive a personal activation link from their Headmaster. Once activated, enter your registered email and password below.
-                  </p>
-                  <a
-                    href="/activate"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563EB] hover:underline mt-1.5 cursor-pointer"
-                  >
-                    Have an activation code? Activate Teacher Account →
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {loginMode === 'UDISE' && (
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px]">
-                <strong>School Head Teacher Sign In:</strong> Enter your official 11-digit School UDISE code (e.g. <span className="font-mono font-bold text-blue-600">29260100101</span>).
-              </div>
-            )}
 
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
                 <label className="font-bold text-[#243449] dark:text-[#F1F5F9] block mb-1">
-                  {loginMode === 'UDISE' ? 'School UDISE Code (11 Digits)' : 'Official Email Address'}
+                  School UDISE Code / Email Address
                 </label>
                 <div className="relative">
-                  {loginMode === 'UDISE' ? (
-                    <School className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  ) : (
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  )}
+                  <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
-                    type={loginMode === 'UDISE' ? 'text' : 'email'}
+                    type="text"
                     required
-                    maxLength={loginMode === 'UDISE' ? 11 : undefined}
                     value={signInIdentifier}
                     onChange={(e) => setSignInIdentifier(e.target.value)}
-                    placeholder={loginMode === 'UDISE' ? '29260100101' : 'example@gmail.com'}
+                    placeholder="29260100101 or example@gmail.com"
                     className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none focus:border-[#16284F]"
                   />
                 </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Headmasters enter 11-digit UDISE code; Faculty enter registered email.
+                </p>
               </div>
 
               <div>
@@ -508,7 +451,7 @@ export default function LoginPortal() {
                 Register School & Headmaster Access
               </h2>
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-                New school registrations require Karnataka Platform Admin review and approval. Teachers are onboarded directly by their Headmaster after approval.
+                New school registrations require departmental verification. Teachers are onboarded directly by their Headmaster after approval.
               </p>
             </div>
 
