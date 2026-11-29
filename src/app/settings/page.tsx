@@ -15,6 +15,7 @@ import {
   FileText,
   Shield,
   RotateCcw,
+  CloudDownload,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
@@ -22,10 +23,12 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 
 export default function SettingsPage() {
   const { currentSchool, academicYear, setAcademicYear, updateSchoolDetails, userRole } = useAuth();
-  const { state, downloadBackupJSON, restoreBackupJSON } = useAppState();
+  const { state, downloadBackupJSON, restoreBackupJSON, pullCloudData } = useAppState();
   const { language, setLanguage, pdfLanguage, setPdfLanguage, t } = useLanguage();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isPullingCloud, setIsPullingCloud] = useState(false);
+  const [cloudMessage, setCloudMessage] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     name: currentSchool?.name || '',
@@ -495,6 +498,23 @@ export default function SettingsPage() {
 
         <div className="flex flex-wrap gap-3 pt-2">
           <button
+            disabled={isPullingCloud}
+            onClick={async () => {
+              setIsPullingCloud(true);
+              setCloudMessage(null);
+              const res = await pullCloudData();
+              setIsPullingCloud(false);
+              setCloudMessage(res.message);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors disabled:opacity-50"
+          >
+            <CloudDownload className={`w-4 h-4 ${isPullingCloud ? 'animate-bounce' : ''}`} />
+            {isPullingCloud
+              ? (language === 'kn' ? 'ಕ್ಲೌಡ್‌ನಿಂದ ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ...' : 'Pulling from Cloud...')
+              : (language === 'kn' ? 'ಕ್ಲೌಡ್ ಡೇಟಾವನ್ನು ಈಗಲೇ ಸಿಂಕ್ ಮಾಡಿ' : 'Sync / Pull Cloud Data Now')}
+          </button>
+
+          <button
             onClick={downloadBackupJSON}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-200 font-bold text-xs transition-colors"
           >
@@ -517,6 +537,13 @@ export default function SettingsPage() {
             className="hidden"
           />
         </div>
+
+        {cloudMessage && (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            {cloudMessage}
+          </div>
+        )}
       </div>
     </div>
   );

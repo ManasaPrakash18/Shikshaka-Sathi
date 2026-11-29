@@ -133,11 +133,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
       // Multi-device sync: automatically pull latest updates from cloud on app startup
       if (typeof window !== 'undefined' && navigator.onLine) {
-        syncEngine.pullCloudDataToLocal().then((res) => {
+        syncEngine.pullCloudDataToLocal().then(async (res) => {
           if (res.success) {
-            erpLocalDB.loadState().then((fresh) => {
-              setState(fresh);
-            });
+            const fresh = await erpLocalDB.loadState();
+            setState(fresh);
           }
         }).catch((err) => {
           console.warn('Auto cloud pull on startup notice:', err);
@@ -145,18 +144,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    // Periodic pull every 3 minutes if online so multiple devices stay in sync
+    // Periodic pull every 60 seconds if online so multiple devices and cloud data stay in sync
     const intervalTimer = setInterval(() => {
       if (typeof window !== 'undefined' && navigator.onLine) {
-        syncEngine.pullCloudDataToLocal().then((res) => {
+        syncEngine.pullCloudDataToLocal().then(async (res) => {
           if (res.success) {
-            erpLocalDB.loadState().then((fresh) => {
-              setState(fresh);
-            });
+            const fresh = await erpLocalDB.loadState();
+            setState(fresh);
           }
         }).catch(() => {});
       }
-    }, 180000);
+    }, 60000);
 
     const unsubscribeSync = syncEngine.subscribe((status) => {
       setSyncStatus(status);

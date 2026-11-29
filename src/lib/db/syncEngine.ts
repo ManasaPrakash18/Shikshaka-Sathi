@@ -860,9 +860,18 @@ class SyncEngine {
       onProgress?.('Fetching students from Cloud...');
       const { data: studentsData, error: stErr } = await client.from('students').select('*');
       if (!stErr && studentsData && studentsData.length > 0) {
-        const existingIds = new Set(studentsData.map((st: any) => st.id));
+        // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
+        const normalizedStudents = studentsData.map((st: any) => ({
+          ...st,
+          medium_of_instruction: st.medium_of_instruction || st.medium || 'Kannada',
+          admission_date: st.admission_date || '2024-06-01',
+          cwsn: Boolean(st.cwsn),
+          class_number: Number(st.class_number),
+          status: st.status || 'ACTIVE',
+        }));
+        const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
         const kept = currentState.students.filter((st) => !existingIds.has(st.id));
-        currentState.students = [...studentsData, ...kept];
+        currentState.students = [...normalizedStudents, ...kept];
         counts.students = studentsData.length;
       }
 
