@@ -170,7 +170,11 @@ CREATE TABLE IF NOT EXISTS student_audit_logs (
     updated_value TEXT,
     reason TEXT NOT NULL,
     updated_by VARCHAR(150) NOT NULL,
-    timestamp TIMESTAMPTZ DEFAULT NOW()
+    timestamp TIMESTAMPTZ DEFAULT NOW(),
+    order_no VARCHAR(100),
+    order_date DATE,
+    ordered_by VARCHAR(150),
+    changed_by VARCHAR(150)
 );
 
 -- 10. FORMER STUDENTS

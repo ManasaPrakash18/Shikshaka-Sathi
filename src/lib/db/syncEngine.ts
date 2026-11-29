@@ -584,6 +584,10 @@ class SyncEngine {
             reason: log.reason,
             updated_by: log.updated_by,
             timestamp: log.timestamp || new Date().toISOString(),
+            order_no: log.order_no || null,
+            order_date: log.order_date || null,
+            ordered_by: log.ordered_by || null,
+            changed_by: log.changed_by || null,
           }))
         );
         if (error) {
