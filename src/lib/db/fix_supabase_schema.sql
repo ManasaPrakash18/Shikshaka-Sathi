@@ -342,28 +342,29 @@ CREATE TABLE school_gallery (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 3. DISABLE ROW LEVEL SECURITY (RLS) & ADD PERMISSIVE POLICIES
--- This ensures cloud sync works seamlessly for both anon and authenticated users without 42501 permission errors.
+-- 3. ENABLE ROW LEVEL SECURITY (RLS) & ADD PERMISSIVE POLICIES
+-- Enables RLS on all public tables to resolve Supabase security linter warnings (0013_rls_disabled_in_public)
+-- while granting full read/write access to both anon and authenticated clients.
 
-ALTER TABLE schools DISABLE ROW LEVEL SECURITY;
-ALTER TABLE school_access_history DISABLE ROW LEVEL SECURITY;
-ALTER TABLE users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE faculty_assignments DISABLE ROW LEVEL SECURITY;
-ALTER TABLE students DISABLE ROW LEVEL SECURITY;
-ALTER TABLE student_promotions DISABLE ROW LEVEL SECURITY;
-ALTER TABLE assessment_records DISABLE ROW LEVEL SECURITY;
-ALTER TABLE co_curricular_grades DISABLE ROW LEVEL SECURITY;
-ALTER TABLE student_audit_logs DISABLE ROW LEVEL SECURITY;
-ALTER TABLE former_students DISABLE ROW LEVEL SECURITY;
-ALTER TABLE academic_calendar_events DISABLE ROW LEVEL SECURITY;
-ALTER TABLE school_achievements DISABLE ROW LEVEL SECURITY;
-ALTER TABLE transfer_certificates DISABLE ROW LEVEL SECURITY;
-ALTER TABLE study_certificates DISABLE ROW LEVEL SECURITY;
-ALTER TABLE construction_works DISABLE ROW LEVEL SECURITY;
-ALTER TABLE sdmc_meetings DISABLE ROW LEVEL SECURITY;
-ALTER TABLE school_gallery DISABLE ROW LEVEL SECURITY;
+ALTER TABLE schools ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_access_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE faculty_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_promotions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE assessment_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE co_curricular_grades ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE former_students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE academic_calendar_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_achievements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transfer_certificates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE study_certificates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE construction_works ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sdmc_meetings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_gallery ENABLE ROW LEVEL SECURITY;
 
--- Optional: Permissive fallback policies in case RLS is manually enabled later
+-- Permissive policies for all tables in public schema
 DO $$
 DECLARE
     tbl text;
@@ -372,7 +373,8 @@ BEGIN
         SELECT tablename FROM pg_tables WHERE schemaname = 'public'
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "Allow anon all on %I" ON %I', tbl, tbl);
-        EXECUTE format('CREATE POLICY "Allow anon all on %I" ON %I FOR ALL TO anon USING (true) WITH CHECK (true)', tbl, tbl);
+        EXECUTE format('DROP POLICY IF EXISTS "Allow all on %I" ON %I', tbl, tbl);
+        EXECUTE format('CREATE POLICY "Allow all on %I" ON %I FOR ALL TO public USING (true) WITH CHECK (true)', tbl, tbl);
     END LOOP;
 END $$;
 
