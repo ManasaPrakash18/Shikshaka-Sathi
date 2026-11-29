@@ -28,6 +28,7 @@ import { UserRole } from '@/lib/types';
 import { erpLocalDB } from '@/lib/db/indexedDB';
 import { isSupabaseConfigured, getSupabaseClient } from '@/lib/db/supabaseClient';
 import { validatePassword, validatePhone, validateEmail } from '@/lib/utils/validators';
+import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function LoginPortal() {
   const router = useRouter();
@@ -496,7 +497,7 @@ export default function LoginPortal() {
                   required
                   lang="kn"
                   value={signUpNameKannada}
-                  onChange={(e) => setSignUpNameKannada(e.target.value)}
+                  onChange={(e) => handleKannadaChange(e, setSignUpNameKannada)}
                   placeholder="ಹೆಸರು"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />
@@ -529,7 +530,7 @@ export default function LoginPortal() {
                   required
                   lang="kn"
                   value={signUpSchoolNameKannada}
-                  onChange={(e) => setSignUpSchoolNameKannada(e.target.value)}
+                  onChange={(e) => handleKannadaChange(e, setSignUpSchoolNameKannada)}
                   placeholder="ಶಾಲೆಯ ಹೆಸರು"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />
@@ -554,7 +555,7 @@ export default function LoginPortal() {
                   lang="kn"
                   rows={2}
                   value={signUpSchoolDescriptionKannada}
-                  onChange={(e) => setSignUpSchoolDescriptionKannada(e.target.value)}
+                  onChange={(e) => handleKannadaChange(e, setSignUpSchoolDescriptionKannada)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />
               </div>
@@ -584,7 +585,7 @@ export default function LoginPortal() {
                   required
                   lang="kn"
                   value={signUpDesignationKannada}
-                  onChange={(e) => setSignUpDesignationKannada(e.target.value)}
+                  onChange={(e) => handleKannadaChange(e, setSignUpDesignationKannada)}
                   placeholder="ಹುದ್ದೆ"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />

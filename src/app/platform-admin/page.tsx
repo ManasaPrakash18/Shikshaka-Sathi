@@ -26,6 +26,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { School, SchoolStatus } from '@/lib/types';
 import { validatePhone } from '@/lib/utils/validators';
 import { getHMName, getLocationName, getSchoolName } from '@/lib/utils/kannadaNames';
+import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function PlatformAdminPage() {
   const router = useRouter();
@@ -878,7 +879,7 @@ export default function PlatformAdminPage() {
                     lang="kn"
                     placeholder="ಶಾಲೆಯ ಪೂರ್ಣ ಹೆಸರು"
                     value={formData.name_kannada}
-                    onChange={(e) => setFormData({ ...formData, name_kannada: e.target.value })}
+                    onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, name_kannada: val }))}
                     className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                   />
                 </div>
@@ -914,7 +915,7 @@ export default function PlatformAdminPage() {
                       required
                       lang="kn"
                       value={formData.district_kannada}
-                      onChange={(e) => setFormData({ ...formData, district_kannada: e.target.value })}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, district_kannada: val }))}
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>
@@ -941,7 +942,7 @@ export default function PlatformAdminPage() {
                     lang="kn"
                     placeholder="ಮುಖ್ಯೋಪಾಧ್ಯಾಯರ ಪೂರ್ಣ ಹೆಸರು"
                     value={formData.hm_name_kannada}
-                    onChange={(e) => setFormData({ ...formData, hm_name_kannada: e.target.value })}
+                    onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, hm_name_kannada: val }))}
                     className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                   />
                 </div>
@@ -976,7 +977,7 @@ export default function PlatformAdminPage() {
                     rows={2}
                     placeholder="ಶಾಲೆಯ ಇತಿಹಾಸ ಮತ್ತು ಸೌಲಭ್ಯಗಳು..."
                     value={formData.description_kannada}
-                    onChange={(e) => setFormData({ ...formData, description_kannada: e.target.value })}
+                    onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, description_kannada: val }))}
                     className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                   />
                 </div>

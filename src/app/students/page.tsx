@@ -33,6 +33,7 @@ import { validateAadhaar, validatePhone } from '@/lib/utils/validators';
 import { printStudentCorrectionCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { getStudentName, getFatherName, getSchoolName } from '@/lib/utils/kannadaNames';
+import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function StudentsPage() {
   const { currentSchool, academicYear, userRole, currentUser } = useAuth();
@@ -816,7 +817,7 @@ export default function StudentsPage() {
                       lang="kn"
                       required
                       value={formData.name_kannada || ''}
-                      onChange={(e) => setFormData({ ...formData, name_kannada: e.target.value })}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, name_kannada: val }))}
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>
@@ -903,7 +904,7 @@ export default function StudentsPage() {
                       lang="kn"
                       required
                       value={formData.father_name_kannada || ''}
-                      onChange={(e) => setFormData({ ...formData, father_name_kannada: e.target.value })}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, father_name_kannada: val }))}
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>
@@ -924,7 +925,7 @@ export default function StudentsPage() {
                       lang="kn"
                       required
                       value={formData.mother_name_kannada || ''}
-                      onChange={(e) => setFormData({ ...formData, mother_name_kannada: e.target.value })}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, mother_name_kannada: val }))}
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>

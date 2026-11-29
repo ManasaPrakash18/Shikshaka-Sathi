@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { getSchoolName, getHMName, getLocationName, getUserName, getSubjectName, toKannadaText } from '@/lib/utils/kannadaNames';
+import { transliterateToKannada } from '@/lib/utils/kannadaTransliteration';
 
 interface BilingualFieldProps {
   label: string;
@@ -72,7 +73,7 @@ function BilingualField({
             rows={2}
             required={required}
             value={kannada}
-            onChange={(event) => onKannadaChange(event.target.value)}
+            onChange={(event) => onKannadaChange(transliterateToKannada(event.target.value))}
             className={fieldClass}
           />
         ) : (
@@ -81,7 +82,7 @@ function BilingualField({
             lang="kn"
             required={required}
             value={kannada}
-            onChange={(event) => onKannadaChange(event.target.value)}
+            onChange={(event) => onKannadaChange(transliterateToKannada(event.target.value))}
             className={fieldClass}
           />
         )}

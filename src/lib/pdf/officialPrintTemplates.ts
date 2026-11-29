@@ -142,42 +142,40 @@ export function getOfficialTransferCertificateHTML(
   </div>`;
 
   const css = `
-    @page { size: A4 portrait; margin: 4mm !important; }
+    @page { size: A4 portrait; margin: 5mm !important; }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0 !important; padding: 0 !important; }
-    body { font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; color: #111; background: #fff; font-size: 10px; line-height: 1.1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .sheet { width: 100%; max-width: 196mm; height: 284mm; max-height: 284mm; margin: 0 auto; overflow: hidden; background: #fff; display: flex; flex-direction: column; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
-    .top { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; align-items: start; font-size: 9px; min-height: 15mm; }
-    .top .center { text-align: center; font-weight: 700; font-size: 11px; }
-    .top .emblem { display: block; width: 13mm; height: 11mm; object-fit: contain; margin: 1px auto 0; }
+    body { font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; color: #111; background: #fff; font-size: 11px; line-height: 1.25; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .sheet { width: 100%; max-width: 200mm; height: auto; min-height: 286mm; margin: auto; overflow: visible; background: #fff; }
+    .top { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; align-items: start; font-size: 10.2px; line-height: 1.25; min-height: 17mm; }
+    .top .center { text-align: center; font-weight: 700; font-size: 12.5px; }
+    .top .emblem { display: block; width: 15mm; height: 13mm; object-fit: contain; margin: 2px auto 0; }
     .top .right { text-align: left; }
-    .dots { border-bottom: 1px dotted #444; display: inline-block; min-width: 80px; height: 12px; vertical-align: bottom; }
-    .title { text-align: center; margin: 0 0 1px; }
-    .title span { display: inline-block; border: 1.4px solid #333; border-radius: 6px; padding: 1px 12px; font-size: 17px; font-weight: 800; }
-    .type { text-align: center; font-size: 8.5px; margin: 1px 0; }
-    .intro { text-align: center; font-size: 8.2px; margin: 1px 0 2px; }
-    .table { border-left: 1.2px solid #333; border-top: 1.2px solid #333; }
+    .dots { border-bottom: 1px dotted #444; display: inline-block; min-width: 80px; height: 14px; vertical-align: bottom; }
+    .title { text-align: center; margin: 2px 0 2px; }
+    .title span { display: inline-block; border: 1.5px solid #333; border-radius: 8px; padding: 3px 16px; font-size: 20px; font-weight: 800; }
+    .type { text-align: center; font-size: 9.8px; line-height: 1.2; margin: 2px 0; }
+    .intro { text-align: center; font-size: 9.5px; line-height: 1.25; margin: 2px 0 4px; }
+    .table { border-left: 1.3px solid #333; border-top: 1.3px solid #333; }
     .orow { display: grid; grid-template-columns: 1fr 1fr; }
     .orow.one { grid-template-columns: 1fr; }
-    .ocell { min-height: 4.8mm; border-right: 1.2px solid #333; border-bottom: 1.2px solid #333; padding: 1.5px 3.5px; display: flex; align-items: center; }
-    .fld { display: flex; align-items: flex-end; gap: 4px; width: 100%; font-size: 9.6px; }
+    .ocell { min-height: 5.8mm; border-right: 1.3px solid #333; border-bottom: 1.3px solid #333; padding: 2.5px 5px; display: flex; align-items: center; }
+    .fld { display: flex; align-items: flex-end; gap: 6px; width: 100%; font-size: 10.8px; line-height: 1.22; }
     .lbl { font-weight: 700; white-space: normal; }
     .ans { flex: 1; min-width: 20px; font-weight: 500; word-break: break-word; }
-    .dobword { padding-top: 1px; margin-top: 1px; border-top: 1px dotted #999; width: 100%; }
-    .cert { margin-top: 1.5px; text-align: center; }
-    .cert h3 { margin: 0 0 1px; font-size: 11px; text-decoration: underline; }
-    .cert p { margin: 0; text-align: justify; font-size: 8.4px; line-height: 1.1; }
-    .bottom { display: grid; grid-template-columns: 1fr 36mm; gap: 8px; align-items: end; margin-top: 1.5mm; padding-top: 1px; }
-    .qr { text-align: center; font-size: 7.5px; }
-    .qr img { width: 22mm; height: 22mm; border: 1px solid #555; padding: 1.5px; display: block; margin: 0 auto 1px; }
-    .note { font-size: 7.5px; text-align: justify; line-height: 1.08; }
-    .sigonly { display: flex; justify-content: flex-end; margin-top: 2px; font-size: 8.8px; font-weight: 700; }
-    .sig { width: 60mm; text-align: center; border-top: 1px solid #333; padding-top: 2px; }
+    .dobword { padding-top: 2px; margin-top: 2px; border-top: 1px dotted #999; width: 100%; font-size: 10.5px; line-height: 1.22; }
+    .cert { margin-top: 3px; text-align: center; }
+    .cert h3 { margin: 0 0 2px; font-size: 12.5px; text-decoration: underline; font-weight: 800; }
+    .cert p { margin: 0; text-align: justify; font-size: 9.6px; line-height: 1.24; }
+    .bottom { display: grid; grid-template-columns: 1fr 40mm; gap: 10px; align-items: end; margin-top: 3mm; padding-top: 2px; }
+    .qr { text-align: center; font-size: 8.5px; }
+    .qr img { width: 25mm; height: 25mm; border: 1px solid #555; padding: 2px; display: block; margin: 0 auto 2px; }
+    .note { font-size: 8.5px; text-align: justify; line-height: 1.2; }
+    .sigonly { display: flex; justify-content: flex-end; margin-top: 6px; font-size: 9.8px; font-weight: 700; }
+    .sig { width: 66mm; text-align: center; border-top: 1.2px solid #333; padding-top: 3px; }
     @media print {
-      html, body { width: 210mm; height: 297mm; overflow: hidden; margin: 0 !important; padding: 0 !important; }
-      .sheet { width: 196mm !important; height: 284mm !important; max-height: 284mm !important; overflow: hidden !important; page-break-after: avoid !important; break-after: avoid-page !important; }
-    }
-      .sheet { height: 286mm !important; }
+      body { width: 210mm; }
+      .sheet { height: auto !important; }
     }
   `;
 

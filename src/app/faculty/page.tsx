@@ -22,6 +22,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 import { User } from '@/lib/types';
 import { validatePhone, validateEmail } from '@/lib/utils/validators';
 import { getUserName, getSchoolName, toKannadaText } from '@/lib/utils/kannadaNames';
+import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function CombinedFacultyPage() {
   const { currentSchool, userRole } = useAuth();
@@ -391,7 +392,7 @@ export default function CombinedFacultyPage() {
                   lang="kn"
                   placeholder="ಶಿಕ್ಷಕರ ಪೂರ್ಣ ಹೆಸರು"
                   value={form.name_kannada}
-                  onChange={(e) => setForm({ ...form, name_kannada: e.target.value })}
+                  onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, name_kannada: val }))}
                   className="w-full mt-1 p-2.5 rounded-xl border border-[#DCE5EA] dark:border-slate-700 bg-[#F4F7F9] dark:bg-slate-800 text-xs font-semibold text-[#253747] dark:text-white focus:outline-[#2563EB]"
                 />
               </div>
