@@ -553,7 +553,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // 3. Persist to local IndexedDB state
       const state = await erpLocalDB.loadState();
-      const existingIdx = state.users.findIndex((u) => u.email?.toLowerCase() === cleanEmail.toLowerCase());
+      // For faculty, allow accounts across different schools with the same email
+      const existingIdx = state.users.findIndex((u) => 
+        u.email?.toLowerCase() === cleanEmail.toLowerCase() && 
+        (metadata.role === 'PLATFORM_ADMIN' || u.school_id === metadata.school_id)
+      );
       const newUserObj: User = {
         id: authUserId,
         school_id: metadata.school_id || 'school-1',

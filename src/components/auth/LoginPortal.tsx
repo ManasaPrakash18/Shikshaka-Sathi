@@ -42,11 +42,10 @@ export default function LoginPortal() {
   const [signInPassword, setSignInPassword] = useState('');
   const [showSignInPassword, setShowSignInPassword] = useState(false);
 
-  // Sign Up state (Only for School Admin / HM onboarding)
+  // Sign Up state (Only for School Admin / HM onboarding via UDISE)
   const [signUpUdise, setSignUpUdise] = useState('');
   const [signUpName, setSignUpName] = useState('');
   const [signUpNameKannada, setSignUpNameKannada] = useState('');
-  const [signUpEmail, setSignUpEmail] = useState('');
   const [signUpSchoolName, setSignUpSchoolName] = useState('');
   const [signUpSchoolNameKannada, setSignUpSchoolNameKannada] = useState('');
   const [signUpSchoolDescription, setSignUpSchoolDescription] = useState('');
@@ -112,21 +111,21 @@ export default function LoginPortal() {
     setSuccessMsg('');
 
     if (
+      !signUpUdise.trim() ||
       !signUpName.trim() ||
       !signUpNameKannada.trim() ||
       !signUpSchoolName.trim() ||
       !signUpSchoolNameKannada.trim() ||
       !signUpDesignationKannada.trim() ||
-      !signUpEmail.trim() ||
       !signUpPassword
     ) {
-      setErrorMsg('Please enter the headmaster and school names in both English and Kannada, along with email and password.');
+      setErrorMsg('Please enter the 11-digit UDISE code, headmaster name and school name in both English and Kannada, along with password.');
       return;
     }
 
-    const emailValidation = validateEmail(signUpEmail);
-    if (!emailValidation.isValid) {
-      setErrorMsg(emailValidation.error || 'Please enter a valid official email address.');
+    const cleanUdise = signUpUdise.trim();
+    if (!/^\d{11}$/.test(cleanUdise)) {
+      setErrorMsg('School UDISE code must be exactly 11 digits (e.g. 29260100101).');
       return;
     }
 
@@ -156,20 +155,10 @@ export default function LoginPortal() {
       return;
     }
 
-    // Validate UDISE code if provided or generate valid 11-digit UDISE
-    const cleanUdise = signUpUdise.trim() || `29${Math.floor(100000000 + Math.random() * 900000000)}`;
-    if (signUpUdise.trim() && !/^\d{11}$/.test(signUpUdise.trim())) {
-      setErrorMsg('School UDISE code must be exactly 11 digits (e.g. 29260100101).');
-      return;
-    }
-
-    // Prevent collision with reserved Platform Admin email
-    if (signUpEmail.trim().toLowerCase() === 'hbprakash111@gmail.com') {
-      setErrorMsg('This email address is already in use by another account. Please use your official school email.');
-      return;
-    }
-
     setLoading(true);
+
+    // Virtual auth identifier for UDISE-based School Admin
+    const hmAuthEmail = `udise_${cleanUdise}@school.internal`;
 
     // Always create new school record with PENDING_APPROVAL status
     const state = await erpLocalDB.loadState();
@@ -182,7 +171,7 @@ export default function LoginPortal() {
       hm_name: signUpName.trim(),
       hm_name_kannada: signUpNameKannada.trim(),
       hm_phone: signUpPhone.trim() || '9845000000',
-      email: signUpEmail.trim(),
+      email: hmAuthEmail,
       taluk: 'Karnataka',
       district: 'Karnataka',
       state: 'Karnataka',
@@ -207,7 +196,7 @@ export default function LoginPortal() {
       } catch {}
     }
 
-    const res = await signUpWithSupabase(signUpEmail, signUpPassword, {
+    const res = await signUpWithSupabase(hmAuthEmail, signUpPassword, {
       name: signUpName.trim(),
       name_kannada: signUpNameKannada.trim(),
       role: 'SCHOOL_ADMIN',
@@ -511,23 +500,6 @@ export default function LoginPortal() {
                   placeholder="ಹೆಸರು"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />
-              </div>
-
-              <div>
-                <label className="font-bold text-[#243449] dark:text-[#F1F5F9] block mb-1">
-                  Official Email Address (School or Headmaster)
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="email"
-                    required
-                    value={signUpEmail}
-                    onChange={(e) => setSignUpEmail(e.target.value)}
-                    placeholder="example@gmail.com"
-                    className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
-                  />
-                </div>
               </div>
 
               {/* Assigned Institution / School */}
