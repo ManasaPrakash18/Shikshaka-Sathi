@@ -30,6 +30,26 @@ import {
   DEMO_STUDENTS,
   DEMO_USERS,
 } from './demoSeedData';
+import {
+  INITIAL_SCHOOLS,
+  INITIAL_USERS,
+  INITIAL_FACULTY_ASSIGNMENTS,
+  INITIAL_STUDENTS,
+  INITIAL_ASSESSMENT_RECORDS,
+  INITIAL_CO_CURRICULAR,
+  INITIAL_CALENDAR_EVENTS,
+  INITIAL_ACHIEVEMENTS,
+  INITIAL_CONSTRUCTION_WORKS,
+  INITIAL_SDMC_MEETINGS,
+  INITIAL_GALLERY,
+  INITIAL_FORMER_STUDENTS,
+} from './initialData';
+import {
+  TEST_TRANSFER_CERTIFICATES,
+  TEST_STUDY_CERTIFICATES,
+  TEST_STUDENT_AUDIT_LOGS,
+  TEST_PROMOTION_RECORDS,
+} from './testSeedData';
 
 const DB_NAME = 'Karnataka_CCE_ERP_DB';
 const DB_VERSION = 2;
@@ -57,23 +77,60 @@ export interface ERPStorageState {
 const LOCAL_STORAGE_KEY = 'karnataka_cce_erp_store_v2';
 
 export function getInitialState(): ERPStorageState {
+  // Combine official Karnataka schools & users with full test suite data
+  const schoolMap = new Map<string, School>();
+  [...INITIAL_SCHOOLS, ...DEMO_SCHOOLS].forEach((s) => schoolMap.set(s.id, s));
+
+  const userMap = new Map<string, User>();
+  [...INITIAL_USERS, ...DEMO_USERS].forEach((u) => userMap.set(u.id, u));
+
+  const studentMap = new Map<string, Student>();
+  [...INITIAL_STUDENTS, ...DEMO_STUDENTS].forEach((st) => studentMap.set(st.id, st));
+
+  const assignmentMap = new Map<string, FacultyAssignment>();
+  [...INITIAL_FACULTY_ASSIGNMENTS, ...DEMO_FACULTY_ASSIGNMENTS].forEach((fa) => assignmentMap.set(fa.id, fa));
+
+  const assessmentMap = new Map<string, AssessmentRecord>();
+  [...INITIAL_ASSESSMENT_RECORDS, ...DEMO_ASSESSMENTS].forEach((a) => assessmentMap.set(a.id, a));
+
+  const coCurricularMap = new Map<string, CoCurricularGradeRecord>();
+  [...INITIAL_CO_CURRICULAR, ...DEMO_CO_CURRICULAR].forEach((c) => coCurricularMap.set(c.id, c));
+
+  const calendarMap = new Map<string, AcademicCalendarEvent>();
+  [...INITIAL_CALENDAR_EVENTS, ...DEMO_CALENDAR_EVENTS].forEach((e) => calendarMap.set(e.id, e));
+
+  const achievementMap = new Map<string, SchoolAchievement>();
+  [...INITIAL_ACHIEVEMENTS, ...DEMO_ACHIEVEMENTS].forEach((a) => achievementMap.set(a.id, a));
+
+  const constructionMap = new Map<string, ConstructionWork>();
+  [...INITIAL_CONSTRUCTION_WORKS, ...DEMO_CONSTRUCTION_WORKS].forEach((w) => constructionMap.set(w.id, w));
+
+  const sdmcMap = new Map<string, SDMCMeeting>();
+  [...INITIAL_SDMC_MEETINGS, ...DEMO_SDMC_MEETINGS].forEach((m) => sdmcMap.set(m.id, m));
+
+  const galleryMap = new Map<string, SchoolGalleryItem>();
+  [...INITIAL_GALLERY, ...DEMO_GALLERY].forEach((g) => galleryMap.set(g.id, g));
+
+  const formerMap = new Map<string, FormerStudent>();
+  [...INITIAL_FORMER_STUDENTS].forEach((f) => formerMap.set(f.id, f));
+
   return {
-    schools: [...DEMO_SCHOOLS],
-    users: [...DEMO_USERS],
-    facultyAssignments: [...DEMO_FACULTY_ASSIGNMENTS],
-    students: [...DEMO_STUDENTS],
-    studentAuditLogs: [],
-    studentPromotions: [],
-    assessments: [...DEMO_ASSESSMENTS],
-    coCurricular: [...DEMO_CO_CURRICULAR],
-    calendarEvents: [...DEMO_CALENDAR_EVENTS],
-    achievements: [...DEMO_ACHIEVEMENTS],
-    constructionWorks: [...DEMO_CONSTRUCTION_WORKS],
-    sdmcMeetings: [...DEMO_SDMC_MEETINGS],
-    gallery: [...DEMO_GALLERY],
-    transferCertificates: [],
-    studyCertificates: [],
-    formerStudents: [],
+    schools: Array.from(schoolMap.values()),
+    users: Array.from(userMap.values()),
+    facultyAssignments: Array.from(assignmentMap.values()),
+    students: Array.from(studentMap.values()),
+    studentAuditLogs: [...TEST_STUDENT_AUDIT_LOGS],
+    studentPromotions: [...TEST_PROMOTION_RECORDS],
+    assessments: Array.from(assessmentMap.values()),
+    coCurricular: Array.from(coCurricularMap.values()),
+    calendarEvents: Array.from(calendarMap.values()),
+    achievements: Array.from(achievementMap.values()),
+    constructionWorks: Array.from(constructionMap.values()),
+    sdmcMeetings: Array.from(sdmcMap.values()),
+    gallery: Array.from(galleryMap.values()),
+    transferCertificates: [...TEST_TRANSFER_CERTIFICATES],
+    studyCertificates: [...TEST_STUDY_CERTIFICATES],
+    formerStudents: Array.from(formerMap.values()),
     syncQueue: [],
   };
 }
@@ -172,8 +229,68 @@ class ERPLocalDB {
         });
 
         if (idbState) {
+          // Merge newly available seed data (such as new students, schools, TCs) if missing
+          const defaultSeed = getInitialState();
+          let needsUpdate = false;
+
+          // Merge missing schools
+          defaultSeed.schools.forEach((s) => {
+            if (!idbState.schools.some((existing) => existing.id === s.id)) {
+              idbState.schools.push(s);
+              needsUpdate = true;
+            }
+          });
+
+          // Merge missing students
+          defaultSeed.students.forEach((st) => {
+            if (!idbState.students.some((existing) => existing.id === st.id)) {
+              idbState.students.push(st);
+              needsUpdate = true;
+            }
+          });
+
+          // Merge missing users
+          defaultSeed.users.forEach((u) => {
+            if (!idbState.users.some((existing) => existing.id === u.id)) {
+              idbState.users.push(u);
+              needsUpdate = true;
+            }
+          });
+
+          // Merge missing faculty assignments
+          defaultSeed.facultyAssignments.forEach((fa) => {
+            if (!idbState.facultyAssignments.some((existing) => existing.id === fa.id)) {
+              idbState.facultyAssignments.push(fa);
+              needsUpdate = true;
+            }
+          });
+
+          // Merge missing TCs & Study Certificates & Former Students
+          if (!idbState.transferCertificates || idbState.transferCertificates.length === 0) {
+            idbState.transferCertificates = [...defaultSeed.transferCertificates];
+            needsUpdate = true;
+          }
+          if (!idbState.studyCertificates || idbState.studyCertificates.length === 0) {
+            idbState.studyCertificates = [...defaultSeed.studyCertificates];
+            needsUpdate = true;
+          }
+          if (!idbState.formerStudents || idbState.formerStudents.length === 0) {
+            idbState.formerStudents = [...defaultSeed.formerStudents];
+            needsUpdate = true;
+          }
+          if (!idbState.studentAuditLogs || idbState.studentAuditLogs.length === 0) {
+            idbState.studentAuditLogs = [...defaultSeed.studentAuditLogs];
+            needsUpdate = true;
+          }
+          if (!idbState.studentPromotions || idbState.studentPromotions.length === 0) {
+            idbState.studentPromotions = [...defaultSeed.studentPromotions];
+            needsUpdate = true;
+          }
+
           this.state = idbState;
-          await this.persistState(this.state);
+          if (needsUpdate) {
+            await this.persistState(this.state);
+          }
           return this.state;
         }
       }
