@@ -97,6 +97,7 @@ interface AppStateContextType {
   downloadBackupJSON: () => void;
   restoreBackupJSON: (jsonData: string) => Promise<boolean>;
   refreshState: () => Promise<void>;
+  resetToOfficialData: () => Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateContextType | undefined>(undefined);
@@ -867,6 +868,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setState(loaded);
   };
 
+  const resetToOfficialData = async () => {
+    await erpLocalDB.clearAll();
+    const fresh = await erpLocalDB.loadState();
+    setState(fresh);
+    if (typeof window !== 'undefined' && navigator.onLine) {
+      try {
+        await syncEngine.pullCloudDataToLocal();
+        const synced = await erpLocalDB.loadState();
+        setState(synced);
+      } catch {}
+    }
+  };
+
   const pullCloudData = async () => {
     const res = await syncEngine.pullCloudDataToLocal();
     if (res.success) {
@@ -910,6 +924,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         downloadBackupJSON,
         restoreBackupJSON,
         refreshState,
+        resetToOfficialData,
       }}
     >
       {children}

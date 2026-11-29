@@ -23,7 +23,7 @@ import { useLanguage } from '@/lib/context/LanguageContext';
 
 export default function SettingsPage() {
   const { currentSchool, academicYear, setAcademicYear, updateSchoolDetails, userRole } = useAuth();
-  const { state, downloadBackupJSON, restoreBackupJSON, pullCloudData } = useAppState();
+  const { state, downloadBackupJSON, restoreBackupJSON, pullCloudData, resetToOfficialData } = useAppState();
   const { language, setLanguage, pdfLanguage, setPdfLanguage, t } = useLanguage();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -528,6 +528,33 @@ export default function SettingsPage() {
           >
             <Upload className="w-4 h-4 text-[#16284F] dark:text-[#2563EB]" />
             {language === 'kn' ? 'ಡೇಟಾಬೇಸ್ ಬ್ಯಾಕಪ್ ಮರುಸ್ಥಾಪಿಸಿ' : 'Restore Database Backup'}
+          </button>
+
+          <button
+            onClick={async () => {
+              if (
+                window.confirm(
+                  language === 'kn'
+                    ? 'ನೀವು ಎಲ್ಲಾ ಅಸ್ತಿತ್ವದಲ್ಲಿರುವ ಡೇಟಾವನ್ನು ತೆಗೆದುಹಾಕಿ ಅಧಿಕೃತ ಡೇಟಾವನ್ನು ಮರುಸ್ಥಾಪಿಸಲು ಖಚಿತವಾಗಿ ಬಯಸುವಿರಾ?'
+                    : 'Are you sure you want to remove all existing local records and re-enter official state data?'
+                )
+              ) {
+                setIsPullingCloud(true);
+                setCloudMessage(null);
+                await resetToOfficialData();
+                setIsPullingCloud(false);
+                setCloudMessage(
+                  language === 'kn'
+                    ? 'ಎಲ್ಲಾ ಹಳೆಯ ಡೇಟಾವನ್ನು ತೆಗೆದುಹಾಕಿ ಅಧಿಕೃತ ಡೇಟಾವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ.'
+                    : 'All records have been reset and cleanly reloaded from the official registry.'
+                );
+                window.location.reload();
+              }
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900 font-bold text-xs transition-colors"
+          >
+            <RotateCcw className="w-4 h-4 text-rose-600" />
+            {language === 'kn' ? 'ಡೇಟಾ ಮರುಹೊಂದಿಸಿ (Reset & Re-enter)' : 'Reset & Re-enter All Data'}
           </button>
           <input
             ref={fileInputRef}

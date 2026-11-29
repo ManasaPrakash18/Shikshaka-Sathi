@@ -86,17 +86,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         (u.email && u.email.toLowerCase() === authUser.email?.toLowerCase())
     );
 
-    // If user exists in cloud public.users, use that verified role
+    // If user exists in cloud public.users, use that verified role and school_id
     let cloudRole: UserRole | undefined;
+    let cloudSchoolId: string | undefined;
     if (isSupabaseConfigured()) {
       try {
         const client = getSupabaseClient();
-        const { data: dbUser } = await client.from('users').select('*').ilike('email', authUser.email).maybeSingle();
-        if (dbUser) {
+        const { data: dbUsers } = await client.from('users').select('*').ilike('email', authUser.email);
+        if (dbUsers && dbUsers.length > 0) {
+          // Prefer matching record that has school_id set
+          const dbUser = dbUsers.find((u: any) => u.school_id) || dbUsers[0];
           cloudRole = dbUser.role as UserRole;
-          if (userRecord && userRecord.role !== cloudRole) {
+          cloudSchoolId = dbUser.school_id || undefined;
+          if (userRecord) {
             userRecord.role = cloudRole;
-            userRecord.school_id = dbUser.school_id;
+            if (cloudSchoolId) userRecord.school_id = cloudSchoolId;
             await erpLocalDB.persistState(state);
           }
         }
@@ -106,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!userRecord) {
       userRecord = {
         id: authUser.id,
-        school_id: meta.school_id || (cloudRole === 'PLATFORM_ADMIN' ? undefined : 'school-1'),
+        school_id: cloudSchoolId || meta.school_id || (cloudRole === 'PLATFORM_ADMIN' ? undefined : 'school-1'),
         role: cloudRole || (meta.role as UserRole) || 'SCHOOL_ADMIN',
         name: meta.name || authUser.email?.split('@')[0] || 'Authenticated User',
         phone: meta.phone || '9999999999',
@@ -491,8 +495,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!authedUser) {
           try {
             const client = getSupabaseClient();
-            const { data: dbUser } = await client.from('users').select('*').ilike('email', cleanEmail).maybeSingle();
-            if (dbUser) authedUser = dbUser as User;
+            const { data: dbUsers } = await client.from('users').select('*').ilike('email', cleanEmail);
+            if (dbUsers && dbUsers.length > 0) {
+              authedUser = (dbUsers.find((u: any) => u.school_id) || dbUsers[0]) as User;
+            }
           } catch {}
         }
 
