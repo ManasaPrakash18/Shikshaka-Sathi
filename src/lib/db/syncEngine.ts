@@ -42,14 +42,14 @@ class SyncEngine {
         if (this.getStatus().isOnline && isSupabaseConfigured()) {
           this.triggerAutoSync();
         }
-      }, 1500);
+      }, 1000);
 
-      // Periodic background sync heartbeat (runs every 60s) to guarantee automatic sync without user intervention
+      // Periodic background sync heartbeat (runs every 15s) to guarantee automatic sync without user intervention
       setInterval(() => {
         if (this.getStatus().isOnline && isSupabaseConfigured() && !this.isSyncing) {
           this.triggerAutoSync();
         }
-      }, 60000);
+      }, 15000);
     }
   }
 
@@ -263,6 +263,12 @@ class SyncEngine {
       for (const op of pendingOps) {
         try {
           const tableName = getSupabaseTableName(op.entity_type);
+          if (tableName === 'transfer_certificates') {
+            // transfer_certificates is archived in former_students in cloud schema
+            op.status = 'SYNCED';
+            syncedCount++;
+            continue;
+          }
           const payload = formatForSupabase(tableName, op.data);
 
           let res: { error: any } = { error: null };
@@ -273,7 +279,7 @@ class SyncEngine {
             } else if (tableName === 'co_curricular_grades') {
               upsertOptions.onConflict = 'school_id,academic_year,student_id';
             } else if (tableName === 'students') {
-              upsertOptions.onConflict = 'school_id,admission_no,academic_year';
+              upsertOptions.onConflict = 'id';
             }
             const { error } = await client.from(tableName).upsert(payload, upsertOptions);
             res.error = error;
@@ -405,20 +411,7 @@ class SyncEngine {
       if (state.users && state.users.length > 0) {
         onProgress?.(`Uploading ${state.users.length} users/faculty...`);
         const { error } = await client.from('users').upsert(
-          state.users.map((u) => ({
-            id: u.id,
-            school_id: u.school_id || null,
-            role: u.role,
-            name: u.name,
-            name_kannada: u.name_kannada || null,
-            phone: u.phone,
-            email: u.email || null,
-            designation: u.designation || 'Teacher',
-            designation_kannada: u.designation_kannada || null,
-            status: u.status,
-            activation_token: u.activation_token || null,
-            token_expiry: u.token_expiry || null,
-          }))
+          state.users.map((u) => formatForSupabase('users', u))
         );
         if (error) {
           syncErrors.push(`users: ${error.message}`);
@@ -430,44 +423,7 @@ class SyncEngine {
       // 3. Students
       if (state.students && state.students.length > 0) {
         onProgress?.(`Uploading ${state.students.length} student records...`);
-        const formattedStudents = state.students.map((st) => ({
-          id: st.id,
-          school_id: st.school_id,
-          academic_year: st.academic_year,
-          admission_no: st.admission_no,
-          sats_no: st.sats_no,
-          pen_no: st.pen_no || null,
-          apaar_id: st.apaar_id || null,
-          aadhaar_no: st.aadhaar_no || null,
-          name: st.name,
-          name_kannada: st.name_kannada || null,
-          gender: st.gender,
-          dob: st.dob,
-          religion: st.religion || 'Hindu',
-          category: st.category,
-          caste: st.caste || null,
-          caste_kannada: st.caste_kannada || null,
-          sub_caste: st.sub_caste || null,
-          father_name: st.father_name || null,
-          father_name_kannada: st.father_name_kannada || null,
-          mother_name: st.mother_name || null,
-          mother_name_kannada: st.mother_name_kannada || null,
-          cwsn: Boolean(st.cwsn),
-          mobile: st.mobile || null,
-          class_number: Number(st.class_number),
-          section: st.section || 'A',
-          place_of_birth: st.place_of_birth || null,
-          place_of_birth_kannada: st.place_of_birth_kannada || null,
-          taluk: st.taluk || null,
-          taluk_kannada: st.taluk_kannada || null,
-          district: st.district || null,
-          district_kannada: st.district_kannada || null,
-          state: st.state || 'Karnataka',
-          nationality: st.nationality || 'Indian',
-          medium_of_instruction: st.medium_of_instruction || 'Kannada',
-          admission_date: st.admission_date || null,
-          status: st.status || 'ACTIVE',
-        }));
+        const formattedStudents = state.students.map((st) => formatForSupabase('students', st));
 
         let studentSuccess = true;
         for (let i = 0; i < formattedStudents.length; i += 50) {
@@ -683,7 +639,12 @@ class SyncEngine {
           { onConflict: 'tc_no' }
         );
         if (error) {
-          syncErrors.push(`transfer_certificates: ${error.message}`);
+          // If table does not exist in schema cache, log cleanly as warning without failing entire sync
+          if (error.message?.includes('Could not find') && error.message?.includes('schema cache')) {
+            console.warn('transfer_certificates table not found in cloud schema cache, skipping.');
+          } else {
+            syncErrors.push(`transfer_certificates: ${error.message}`);
+          }
         } else {
           counts.transferCertificates = deduplicatedTCs.length;
         }
@@ -988,6 +949,61 @@ function getSupabaseTableName(entity: string): string {
 }
 
 function formatForSupabase(tableName: string, data: any): any {
+  if (!data) return data;
+
+  if (tableName === 'users') {
+    return {
+      id: data.id,
+      school_id: data.school_id || null,
+      role: data.role,
+      name: data.name,
+      name_kannada: data.name_kannada || null,
+      phone: data.phone,
+      email: data.email || null,
+      designation: data.designation || 'Teacher',
+      status: data.status,
+      activation_token: data.activation_token || null,
+      token_expiry: data.token_expiry || null,
+    };
+  }
+
+  if (tableName === 'students') {
+    return {
+      id: data.id,
+      school_id: data.school_id,
+      academic_year: data.academic_year,
+      admission_no: data.admission_no,
+      sats_no: data.sats_no,
+      pen_no: data.pen_no || null,
+      apaar_id: data.apaar_id || null,
+      aadhaar_no: data.aadhaar_no || null,
+      name: data.name,
+      name_kannada: data.name_kannada || null,
+      gender: data.gender,
+      dob: data.dob,
+      religion: data.religion || 'Hindu',
+      category: data.category,
+      caste: data.caste || null,
+      caste_kannada: data.caste_kannada || null,
+      sub_caste: data.sub_caste || null,
+      father_name: data.father_name || null,
+      father_name_kannada: data.father_name_kannada || null,
+      mother_name: data.mother_name || null,
+      mother_name_kannada: data.mother_name_kannada || null,
+      cwsn: Boolean(data.cwsn),
+      mobile: data.mobile || null,
+      class_number: Number(data.class_number),
+      section: data.section || 'A',
+      place_of_birth: data.place_of_birth || null,
+      taluk: data.taluk || null,
+      district: data.district || null,
+      state: data.state || 'Karnataka',
+      nationality: data.nationality || 'Indian',
+      medium: data.medium || data.medium_of_instruction || 'Kannada',
+      status: data.status || 'ACTIVE',
+    };
+  }
+
   if (tableName === 'assessment_records') {
     return {
       id: data.id,
@@ -1006,6 +1022,7 @@ function formatForSupabase(tableName: string, data: any): any {
       updated_at: data.updated_at || new Date().toISOString(),
     };
   }
+
   return data;
 }
 
