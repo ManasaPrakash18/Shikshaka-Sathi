@@ -52,7 +52,7 @@ export function getOfficialTransferCertificateHTML(
 
   const dobWord = getDobInWords(student.dob, lang);
 
-  // Base verification URL pointing to the live portal's /verify endpoint
+  // Base verification URL pointing to the live portal's /verify endpoint with complete student particulars
   const hostUrl = typeof window !== 'undefined' ? window.location.origin : 'https://shikshakasathi.vercel.app';
   const verifyParams = new URLSearchParams({
     type: 'TC',
@@ -61,9 +61,19 @@ export function getOfficialTransferCertificateHTML(
     admNo: student.admission_no || '',
     student: getStudentName(student, lang),
     father: getFatherName(student, lang),
+    mother: getMotherName(student, lang),
     dob: student.dob || '',
-    promoted: tc.whether_promoted || '',
+    gender: student.gender || '',
+    category: student.category || '',
+    caste: student.caste || '',
     sats: student.sats_no || '',
+    pen: student.pen_no || '',
+    apaar: student.apaar_id || '',
+    aadhaar: student.aadhaar_no || '',
+    place_of_birth: student.place_of_birth || '',
+    taluk: student.taluk || school.taluk || '',
+    district: student.district || school.district || '',
+    promoted: tc.whether_promoted || '',
   });
   const verifyUrl = `${hostUrl}/verify?${verifyParams.toString()}`;
 
@@ -227,6 +237,19 @@ export function getOfficialBilingualCertificateHTML(
   forDirectPrint = false
 ): string {
   const dateStr = issueDate || new Date().toISOString().split('T')[0];
+  // Format date as dd-mm-yyyy strictly
+  const formatDateDDMMYYYY = (isoDate: string) => {
+    if (!isoDate) return '';
+    const parts = isoDate.split('-');
+    if (parts.length === 3) {
+      const [y, m, d] = parts;
+      return `${d.padStart(2, '0')}-${m.padStart(2, '0')}-${y}`;
+    }
+    return isoDate;
+  };
+  const formattedDateStr = formatDateDDMMYYYY(dateStr);
+  const formattedDob = formatDateDDMMYYYY(student.dob);
+
   const placeStr = place || school.taluk || 'Karnataka';
   const cNo = certNo || `SC/${school.current_academic_year || '2026-27'}/${student.admission_no}`;
 
@@ -242,6 +265,9 @@ export function getOfficialBilingualCertificateHTML(
   const knFather = student.father_name_kannada || student.father_name;
   const enFather = student.father_name;
 
+  const knMother = student.mother_name_kannada || student.mother_name;
+  const enMother = student.mother_name;
+
   const knCaste = student.caste_kannada || student.caste || 'ಸಾಮಾನ್ಯ';
   const enCaste = student.caste || 'General';
 
@@ -254,14 +280,17 @@ export function getOfficialBilingualCertificateHTML(
     `UDISE: ${school.udise}`,
     `SATS: ${student.sats_no || ''}`,
     `PEN: ${student.pen_no || ''}`,
+    `APAAR: ${student.apaar_id || ''}`,
     `ವಿದ್ಯಾರ್ಥಿ: ${knName}`,
-    `ತಂದೆ/ಪೋಷಕರು: ${knFather}`,
-    `ಹುಟ್ಟಿದ ದಿನಾಂಕ: ${student.dob}`,
+    `ತಂದೆ: ${knFather}`,
+    `ತಾಯಿ: ${knMother || '-'}`,
+    `ಲಿಂಗ: ${student.gender === 'BOY' ? 'ಬಾಲಕ' : 'ಬಾಲಕಿ'}`,
+    `ಹುಟ್ಟಿದ ದಿನಾಂಕ: ${formattedDob}`,
     `ಜನ್ಮಸ್ಥಳ: ${knBirthPlace}`,
-    `ಜಾತಿ: ${knCaste}`,
+    `ಜಾತಿ/ವರ್ಗ: ${knCaste} (${student.category})`,
     `ದಾಖಲಾತಿ ಸಂಖ್ಯೆ: ${student.admission_no}`,
     `ಸ್ಥಳ: ${placeStr}`,
-    `ದಿನಾಂಕ: ${dateStr}`,
+    `ದಿನಾಂಕ: ${formattedDateStr}`,
   ].join('\n');
 
   const enPayload = [
@@ -270,19 +299,44 @@ export function getOfficialBilingualCertificateHTML(
     `UDISE: ${school.udise}`,
     `SATS: ${student.sats_no || ''}`,
     `PEN: ${student.pen_no || ''}`,
+    `APAAR: ${student.apaar_id || ''}`,
     `Student: ${enName}`,
-    `Father/Guardian: ${enFather}`,
-    `Date of Birth: ${student.dob}`,
+    `Father: ${enFather}`,
+    `Mother: ${enMother || '-'}`,
+    `Gender: ${student.gender}`,
+    `Date of Birth: ${formattedDob}`,
     `Place of Birth: ${enBirthPlace}`,
-    `Caste: ${enCaste}`,
+    `Caste/Category: ${enCaste} (${student.category})`,
     `Admission No: ${student.admission_no}`,
     `Place: ${placeStr}`,
-    `Date: ${dateStr}`,
+    `Date: ${formattedDateStr}`,
   ].join('\n');
 
   const hostUrl = typeof window !== 'undefined' ? window.location.origin : 'https://shikshakasathi.vercel.app';
-  const verifyUrlKn = `${hostUrl}/verify?type=STUDY&certNo=${encodeURIComponent(cNo)}&udise=${encodeURIComponent(school.udise)}&admNo=${encodeURIComponent(student.admission_no)}&lang=kn`;
-  const verifyUrlEn = `${hostUrl}/verify?type=STUDY&certNo=${encodeURIComponent(cNo)}&udise=${encodeURIComponent(school.udise)}&admNo=${encodeURIComponent(student.admission_no)}&lang=en`;
+  const studyVerifyParams = (l: 'kn' | 'en') =>
+    new URLSearchParams({
+      type: 'STUDY',
+      certNo: cNo,
+      udise: school.udise,
+      admNo: student.admission_no,
+      student: l === 'kn' ? knName : enName,
+      father: l === 'kn' ? knFather : enFather,
+      mother: l === 'kn' ? (knMother || '') : (enMother || ''),
+      dob: student.dob || '',
+      gender: student.gender || '',
+      category: student.category || '',
+      caste: student.caste || '',
+      sats: student.sats_no || '',
+      pen: student.pen_no || '',
+      apaar: student.apaar_id || '',
+      place_of_birth: student.place_of_birth || '',
+      taluk: student.taluk || school.taluk || '',
+      district: student.district || school.district || '',
+      lang: l,
+    }).toString();
+
+  const verifyUrlKn = `${hostUrl}/verify?${studyVerifyParams('kn')}`;
+  const verifyUrlEn = `${hostUrl}/verify?${studyVerifyParams('en')}`;
 
   const qrKn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verifyUrlKn)}`;
   const qrEn = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verifyUrlEn)}`;
@@ -302,11 +356,11 @@ export function getOfficialBilingualCertificateHTML(
       ? `<p><b>ಶಾಲಾ/ಕಾಲೇಜು DISE/UDISE ಕೋಡ್ :</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>ವಿದ್ಯಾರ್ಥಿ SATS ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>ಪ್ರಮಾಣ ಪತ್ರ ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(stName)}</span> ತಂದೆ <span class="dots wide">${esc(fName)}</span></p>
-         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(student.dob)}</span> (ಅಕ್ಷರಗಳಲ್ಲಿ <span class="dots wide">${esc(dWord)}</span>), ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
+         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(formattedDob)}</span> (ಅಕ್ಷರಗಳಲ್ಲಿ <span class="dots wide">${esc(dWord)}</span>), ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
       : `<p><b>School/College DISE/UDISE Code:</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>Student SATS No.:</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID No.:</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>Certificate No.:</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(enName)}</span>, S/o / D/o <span class="dots wide">${esc(fName)}</span></p>
-         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(student.dob)}</span> (in words <span class="dots wide">${esc(dWord)}</span>), place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
+         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(formattedDob)}</span> (in words <span class="dots wide">${esc(dWord)}</span>), place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
 
     return `<section class="cert ${L}">
       <div class="school">${esc(sName)}</div>
@@ -314,7 +368,7 @@ export function getOfficialBilingualCertificateHTML(
       <div class="content">${bodyHtml}</div>
       <div class="metaAfter">
         <div>${isKn ? 'ಸ್ಥಳ' : 'Place'}: <span class="shortline">${esc(placeStr)}</span></div>
-        <div>${isKn ? 'ದಿನಾಂಕ' : 'Date'}: <span class="shortline">${esc(dateStr)}</span></div>
+        <div style="margin-top: 1.5mm;">${isKn ? 'ದಿನಾಂಕ' : 'Date'}: <span class="shortline">${esc(formattedDateStr)}</span></div>
       </div>
       <div class="certBottom">
         <div class="langQr">
@@ -347,7 +401,7 @@ export function getOfficialBilingualCertificateHTML(
     .content p { margin: 1.2mm 0; }
     .dots { display: inline-block; min-width: 28mm; border-bottom: 1px dotted #333; text-align: center; padding: 0 2px; line-height: 1.15; font-weight: 600; }
     .dots.wide { min-width: 45mm; }
-    .metaAfter { font-size: 10.8px; line-height: 1.5; margin-top: 1.5mm; display: flex; justify-content: space-between; }
+    .metaAfter { font-size: 10.8px; line-height: 1.5; margin-top: 1.5mm; display: flex; flex-direction: column; align-items: flex-start; }
     .shortline { display: inline-block; min-width: 28mm; border-bottom: 1px dotted #333; text-align: center; font-weight: 600; }
     .certBottom { margin-top: auto; display: grid; grid-template-columns: 24mm 1fr; gap: 4mm; align-items: end; min-height: 20mm; }
     .langQr { text-align: center; font-size: 6.5px; line-height: 1.05; align-self: end; }

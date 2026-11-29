@@ -29,6 +29,18 @@ function VerifyCertificateContent() {
   const admNo = searchParams.get('admNo');
   const udise = searchParams.get('udise');
   const payloadData = searchParams.get('d');
+  const qMother = searchParams.get('mother');
+  const qFather = searchParams.get('father');
+  const qGender = searchParams.get('gender');
+  const qDob = searchParams.get('dob');
+  const qCategory = searchParams.get('category');
+  const qCaste = searchParams.get('caste');
+  const qPen = searchParams.get('pen');
+  const qApaar = searchParams.get('apaar');
+  const qAadhaar = searchParams.get('aadhaar');
+  const qBirthPlace = searchParams.get('place_of_birth');
+  const qTaluk = searchParams.get('taluk');
+  const qDistrict = searchParams.get('district');
 
   const [loading, setLoading] = useState(true);
   const [recordData, setRecordData] = useState<any>(null);
@@ -207,24 +219,105 @@ function VerifyCertificateContent() {
                 </span>
               </div>
 
-              {(studentData?.father_name || recordData?.father) && (
+              {(studentData?.father_name || recordData?.father || qFather) && (
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                     Father Name (ತಂದೆಯ ಹೆಸರು)
                   </span>
                   <span className="font-semibold text-slate-900 dark:text-white">
-                    {studentData?.father_name || recordData?.father}
+                    {studentData?.father_name || recordData?.father || qFather}
                   </span>
                 </div>
               )}
 
-              {(studentData?.dob || recordData?.dob) && (
+              {(studentData?.mother_name || recordData?.mother || qMother) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Mother Name (ತಾಯಿಯ ಹೆಸರು)
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {studentData?.mother_name || recordData?.mother || qMother}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.dob || recordData?.dob || qDob) && (
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                     Date of Birth (ಜನ್ಮ ದಿನಾಂಕ)
                   </span>
+                  <span className="font-semibold text-slate-900 dark:text-white font-mono">
+                    {studentData?.dob || recordData?.dob || qDob}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.gender || recordData?.gender || qGender) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Gender (ಲಿಂಗ)
+                  </span>
                   <span className="font-semibold text-slate-900 dark:text-white">
-                    {studentData?.dob || recordData?.dob}
+                    {studentData?.gender || recordData?.gender || qGender}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.category || recordData?.category || qCategory) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Social Category & Caste (ವರ್ಗ ಮತ್ತು ಜಾತಿ)
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {studentData?.category || recordData?.category || qCategory}
+                    {(studentData?.caste || recordData?.caste || qCaste) && ` - ${studentData?.caste || recordData?.caste || qCaste}`}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.pen_no || recordData?.pen || qPen) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    PEN ID Number
+                  </span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {studentData?.pen_no || recordData?.pen || qPen}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.apaar_id || recordData?.apaar || qApaar) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    APAAR ID Number
+                  </span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {studentData?.apaar_id || recordData?.apaar || qApaar}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.aadhaar_no || recordData?.aadhaar || qAadhaar) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Aadhaar Reference
+                  </span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {(() => {
+                      const a = studentData?.aadhaar_no || recordData?.aadhaar || qAadhaar;
+                      return a ? `XXXX-XXXX-${String(a).slice(-4)}` : '-';
+                    })()}
+                  </span>
+                </div>
+              )}
+
+              {(studentData?.taluk || recordData?.taluk || qTaluk) && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Taluk & District
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {studentData?.taluk || recordData?.taluk || qTaluk}, {studentData?.district || recordData?.district || qDistrict}
                   </span>
                 </div>
               )}

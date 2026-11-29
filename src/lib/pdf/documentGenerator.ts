@@ -432,16 +432,25 @@ export function generateStudyCertificatePDF(cert: StudyCertificate, school: Scho
     { align: 'center' }
   );
 
+  // Format date to dd-mm-yyyy strictly
+  const formatDDMMYYYY = (isoDate: string) => {
+    if (!isoDate) return 'N/A';
+    const parts = isoDate.split('-');
+    if (parts.length === 3) {
+      const [y, m, d] = parts;
+      return `${d.padStart(2, '0')}-${m.padStart(2, '0')}-${y}`;
+    }
+    return isoDate;
+  };
+
+  const formattedIssueDate = formatDDMMYYYY(cert.issue_date || new Date().toISOString().split('T')[0]);
+  const formattedDob = formatDDMMYYYY(cert.dob);
+
   doc.setFontSize(9.5);
   doc.setFont('helvetica', 'normal');
   doc.text(
     isKannada ? `Pramana Patra No: ${toSafePdfText(cert.certificate_no, 'SC/01')}` : `Certificate No: ${toSafePdfText(cert.certificate_no, 'SC/01')}`,
     20,
-    65
-  );
-  doc.text(
-    isKannada ? `Issue Date: ${toSafePdfText(cert.issue_date, '2026-10-15')}` : `Date of Issue: ${toSafePdfText(cert.issue_date, '2026-10-15')}`,
-    pageWidth - 65,
     65
   );
 
@@ -450,12 +459,12 @@ export function generateStudyCertificatePDF(cert: StudyCertificate, school: Scho
     : `This is to certify that Kum. / Chi. ${studentName.toUpperCase()}, Son / Daughter of Sri ${fatherName}, residing at ${place}, Taluk: ${taluk}, District: ${district}, has been a bonafide student of this institution.`;
 
   const detailsText = isKannada
-    ? `He / She is ${toSafePdfText(cert.status_type, 'studying').toLowerCase()} in Class ${toSafePdfText(cert.class_studying, '10')}th Standard during the academic year ${toSafePdfText(cert.academic_year, '2026-27')} (Medium of Instruction: Kannada Medium). According to the school admission register, date of birth is recorded as ${toSafePdfText(cert.dob, 'N/A')} (${toSafePdfText(cert.place_of_birth, 'Karnataka')}). Social Category: ${caste}.`
-    : `He / She is ${toSafePdfText(cert.status_type, 'studying').toLowerCase()} in Class ${toSafePdfText(cert.class_studying, '10')}th Standard during the academic year ${toSafePdfText(cert.academic_year, '2026-27')}. According to the admission register of the school, his/her date of birth is ${toSafePdfText(cert.dob, 'N/A')} (${toSafePdfText(cert.place_of_birth, 'Karnataka')}). Belonging to Category: ${caste}.`;
+    ? `He / She is ${toSafePdfText(cert.status_type, 'studying').toLowerCase()} in Class ${toSafePdfText(cert.class_studying, '10')}th Standard during the academic year ${toSafePdfText(cert.academic_year, '2026-27')} (Medium of Instruction: Kannada Medium). According to the school admission register, date of birth is recorded as ${formattedDob} (${toSafePdfText(cert.place_of_birth, 'Karnataka')}). Social Category: ${caste}.`
+    : `He / She is ${toSafePdfText(cert.status_type, 'studying').toLowerCase()} in Class ${toSafePdfText(cert.class_studying, '10')}th Standard during the academic year ${toSafePdfText(cert.academic_year, '2026-27')}. According to the admission register of the school, his/her date of birth is ${formattedDob} (${toSafePdfText(cert.place_of_birth, 'Karnataka')}). Belonging to Category: ${caste}.`;
 
   const identityText = isKannada
-    ? `Vidyarthi Dakhale Vivarana (Student Official Identification Records):\n- SATS Sankhye (SATS ID): ${toSafePdfText(cert.sats_no, 'N/A')}\n- Dakhale Sankhye (Admission No): ${toSafePdfText(cert.admission_no, 'N/A')}\n- PEN Sankhye (PEN No): ${toSafePdfText(cert.pen_no, 'N/A')}\n- Sthala (Place of Issue): ${toSafePdfText(cert.place_of_issue, taluk)}`
-    : `Student Identification Records:\n- SATS Number: ${toSafePdfText(cert.sats_no, 'N/A')}\n- Admission Number: ${toSafePdfText(cert.admission_no, 'N/A')}\n- PEN Number: ${toSafePdfText(cert.pen_no, 'N/A')}\n- Place of Issue: ${toSafePdfText(cert.place_of_issue, taluk)}`;
+    ? `Vidyarthi Dakhale Vivarana (Student Official Identification Records):\n- SATS Sankhye (SATS ID): ${toSafePdfText(cert.sats_no, 'N/A')}\n- Dakhale Sankhye (Admission No): ${toSafePdfText(cert.admission_no, 'N/A')}\n- PEN Sankhye (PEN No): ${toSafePdfText(cert.pen_no, 'N/A')}`
+    : `Student Identification Records:\n- SATS Number: ${toSafePdfText(cert.sats_no, 'N/A')}\n- Admission Number: ${toSafePdfText(cert.admission_no, 'N/A')}\n- PEN Number: ${toSafePdfText(cert.pen_no, 'N/A')}`;
 
   doc.setFontSize(10.5);
   doc.setFont('helvetica', 'normal');
@@ -474,11 +483,17 @@ export function generateStudyCertificatePDF(cert: StudyCertificate, school: Scho
       ? 'Nadathe / Character: Conduct and character during the stay in the school has been found GOOD (Uttama).'
       : 'His / Her conduct and character during the stay in the school has been found GOOD.',
     20,
-    170
+    165
   );
 
+  // Left Place and Date (Date strictly BELOW Place, formatted dd-mm-yyyy)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(`${isKannada ? 'Sthala (Place)' : 'Place'}: ${toSafePdfText(cert.place_of_issue, taluk)}`, 20, 195);
+  doc.text(`${isKannada ? 'Dinaanka (Date)' : 'Date'}: ${formattedIssueDate}`, 20, 202);
+
   // Signatures (A4 formatted)
-  const sigY = 225;
+  const sigY = 205;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
 

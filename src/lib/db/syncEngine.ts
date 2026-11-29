@@ -896,6 +896,53 @@ class SyncEngine {
         counts.formerStudents = fsData.length;
       }
 
+      // 7. Transfer Certificates
+      onProgress?.('Fetching transfer certificates from Cloud...');
+      const { data: tcData, error: tcErr } = await client.from('transfer_certificates').select('*');
+      if (!tcErr && tcData && tcData.length > 0) {
+        const existingIds = new Set(tcData.map((t: any) => t.id));
+        const kept = (currentState.transferCertificates || []).filter((t) => !existingIds.has(t.id));
+        currentState.transferCertificates = [...tcData, ...kept];
+        counts.transferCertificates = tcData.length;
+      }
+
+      // 8. Study Certificates
+      onProgress?.('Fetching study certificates from Cloud...');
+      const { data: studyData, error: stcErr } = await client.from('study_certificates').select('*');
+      if (!stcErr && studyData && studyData.length > 0) {
+        const existingIds = new Set(studyData.map((s: any) => s.id));
+        const kept = (currentState.studyCertificates || []).filter((s) => !existingIds.has(s.id));
+        currentState.studyCertificates = [...studyData, ...kept];
+        counts.studyCertificates = studyData.length;
+      }
+
+      // 9. Calendar Events
+      const { data: calData, error: calErr } = await client.from('academic_calendar_events').select('*');
+      if (!calErr && calData && calData.length > 0) {
+        const existingIds = new Set(calData.map((c: any) => c.id));
+        const kept = (currentState.calendarEvents || []).filter((c) => !existingIds.has(c.id));
+        currentState.calendarEvents = [...calData, ...kept];
+        counts.calendarEvents = calData.length;
+      }
+
+      // 10. Student Audit Logs
+      const { data: logData, error: logErr } = await client.from('student_audit_logs').select('*');
+      if (!logErr && logData && logData.length > 0) {
+        const existingIds = new Set(logData.map((l: any) => l.id));
+        const kept = (currentState.studentAuditLogs || []).filter((l) => !existingIds.has(l.id));
+        currentState.studentAuditLogs = [...logData, ...kept];
+        counts.studentAuditLogs = logData.length;
+      }
+
+      // 11. Achievements
+      const { data: achData, error: achErr } = await client.from('school_achievements').select('*');
+      if (!achErr && achData && achData.length > 0) {
+        const existingIds = new Set(achData.map((a: any) => a.id));
+        const kept = (currentState.achievements || []).filter((a) => !existingIds.has(a.id));
+        currentState.achievements = [...achData, ...kept];
+        counts.achievements = achData.length;
+      }
+
       // Persist the merged state back to local IndexedDB
       await erpLocalDB.persistState(currentState);
 

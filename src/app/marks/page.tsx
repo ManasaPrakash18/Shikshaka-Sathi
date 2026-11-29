@@ -155,25 +155,77 @@ export default function MarksEntryPage() {
       );
 
       if (existing) {
+        const gruha = existing.primary_fa?.gruha_pata ?? '';
+        const ghataka = existing.primary_fa?.ghataka_pareekshe ?? '';
+        const yojana = existing.primary_fa?.yojana_karya ?? '';
+        const chatu = existing.primary_fa?.chatuvatike ?? '';
+        const bhaga = existing.primary_fa?.bhagavahisuvike ?? '';
+        const written = existing.primary_sa?.written ?? '';
+        const oral = existing.primary_sa?.oral ?? '';
+        const act1 = existing.high_school_fa?.activity_1?.standards?.map((standard) => standard.marks) ?? [];
+        const act2 = existing.high_school_fa?.activity_2?.standards?.map((standard) => standard.marks) ?? [];
+        const sadhana = existing.high_school_fa?.sadhana_pareekshe ?? '';
+        const sa_marks = existing.high_school_sa ?? '';
+
+        let raw_total: number | undefined = undefined;
+        let converted: number | undefined = undefined;
+
+        if (selectedClass <= 5) {
+          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+            if (hasMarksInput(written) || hasMarksInput(oral)) {
+              raw_total = (Number(written) || 0) + (Number(oral) || 0);
+              converted = Number(((raw_total / 50) * 20).toFixed(1));
+            }
+          } else {
+            if (['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput((existing.primary_fa as any)?.[k]))) {
+              raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
+              converted = Number(((raw_total / 50) * 15).toFixed(1));
+            }
+          }
+        } else if (selectedClass <= 8) {
+          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+            if (hasMarksInput(written) || hasMarksInput(oral)) {
+              raw_total = (Number(written) || 0) + (Number(oral) || 0);
+              converted = Number(((raw_total / 50) * 30).toFixed(1));
+            }
+          } else {
+            if (['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput((existing.primary_fa as any)?.[k]))) {
+              raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
+              converted = Number(((raw_total / 50) * 10).toFixed(1));
+            }
+          }
+        } else {
+          // High School 9-10
+          if (selectedAssessment !== 'SA1' && selectedAssessment !== 'SA2') {
+            const a1 = (act1 || []).reduce((a: number, b: number) => a + (Number(b) || 0), 0);
+            const a2 = (act2 || []).reduce((a: number, b: number) => a + (Number(b) || 0), 0);
+            raw_total = Number((a1 + a2 + (Number(sadhana) || 0)).toFixed(1));
+            converted = raw_total;
+          }
+        }
+
         grid[st.id] = {
           primary_fa: existing.primary_fa,
           primary_sa: existing.primary_sa,
           high_school_fa: existing.high_school_fa,
           high_school_sa: existing.high_school_sa,
           total_marks: existing.total_marks,
+          raw_total: raw_total ?? existing.primary_fa?.total_raw ?? existing.primary_sa?.total_raw,
+          converted: converted ?? existing.primary_fa?.converted_fa ?? existing.primary_sa?.converted_sa ?? existing.total_marks,
+          total_fa: raw_total ?? existing.high_school_fa?.total_fa,
           grade: existing.grade,
           hasSavedMark: true,
-          gruha: existing.primary_fa?.gruha_pata ?? '',
-          ghataka: existing.primary_fa?.ghataka_pareekshe ?? '',
-          yojana: existing.primary_fa?.yojana_karya ?? '',
-          chatu: existing.primary_fa?.chatuvatike ?? '',
-          bhaga: existing.primary_fa?.bhagavahisuvike ?? '',
-          written: existing.primary_sa?.written ?? '',
-          oral: existing.primary_sa?.oral ?? '',
-          act1: existing.high_school_fa?.activity_1?.standards?.map((standard) => standard.marks) ?? [],
-          act2: existing.high_school_fa?.activity_2?.standards?.map((standard) => standard.marks) ?? [],
-          sadhana: existing.high_school_fa?.sadhana_pareekshe ?? '',
-          sa_marks: existing.high_school_sa ?? '',
+          gruha,
+          ghataka,
+          yojana,
+          chatu,
+          bhaga,
+          written,
+          oral,
+          act1,
+          act2,
+          sadhana,
+          sa_marks,
           attendance: existing.attendance_count || '',
         };
       } else {
@@ -233,9 +285,9 @@ export default function MarksEntryPage() {
 
   // Handle cell changes for Primary (1-5) and Middle (6-8) FA
   const handlePrimaryFAChange = (studentId: string, field: string, val: string) => {
-    const num = val === '' ? 0 : Math.min(10, Math.max(0, Number(val)));
+    const num = val === '' ? '' : Math.min(10, Math.max(0, Number(val)));
     const current = marksGrid[studentId] || {};
-    const updated = { ...current, [field]: val === '' ? '' : num };
+    const updated = { ...current, [field]: num };
 
     const comp = {
       gruha_pata: Number(updated.gruha) || 0,
@@ -245,18 +297,20 @@ export default function MarksEntryPage() {
       bhagavahisuvike: Number(updated.bhaga) || 0,
     };
 
-    const calc =
-      selectedClass <= 5 ? calculatePrimaryFA(comp) : calculateMiddleFA(comp);
+    const hasAny = ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((key) => hasMarksInput(updated[key]));
+    const total_raw = comp.gruha_pata + comp.ghataka_pareekshe + comp.yojana_karya + comp.chatuvatike + comp.bhagavahisuvike;
+    const calc = selectedClass <= 5 ? calculatePrimaryFA(comp) : calculateMiddleFA(comp);
     const maxMark = selectedClass <= 5 ? 15 : 10;
-    const complete = ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].every((key) => hasMarksInput(updated[key]));
-    const grade = complete ? calculateGrade(calc.converted_fa, maxMark) : undefined;
+    const converted_fa = Number(((total_raw / 50) * maxMark).toFixed(1));
+    const grade = hasAny ? calculateGrade(converted_fa, maxMark) : undefined;
 
     setMarksGrid((prev) => ({
       ...prev,
       [studentId]: {
         ...updated,
-        calculatedFA: calc,
-        converted: complete ? calc.converted_fa : undefined,
+        calculatedFA: { ...calc, total_raw, converted_fa },
+        raw_total: hasAny ? total_raw : undefined,
+        converted: hasAny ? converted_fa : undefined,
         grade,
         hasSavedMark: false,
       },
@@ -268,24 +322,24 @@ export default function MarksEntryPage() {
   const handlePrimarySAChange = (studentId: string, field: 'written' | 'oral', val: string) => {
     const current = marksGrid[studentId] || {};
     const max = field === 'written' ? 40 : 10;
-    const num = val === '' ? 0 : Math.min(max, Math.max(0, Number(val)));
-    const updated = { ...current, [field]: val === '' ? '' : num };
+    const num = val === '' ? '' : Math.min(max, Math.max(0, Number(val)));
+    const updated = { ...current, [field]: num };
 
-    const calc =
-      selectedClass <= 5
-        ? calculatePrimarySA(Number(updated.written) || 0, Number(updated.oral) || 0)
-        : calculateMiddleSA(Number(updated.written) || 0, Number(updated.oral) || 0);
-
+    const w = Number(updated.written) || 0;
+    const o = Number(updated.oral) || 0;
+    const hasAny = hasMarksInput(updated.written) || hasMarksInput(updated.oral);
+    const total_raw = w + o;
     const maxMark = selectedClass <= 5 ? 20 : 30;
-    const complete = hasMarksInput(updated.written) && hasMarksInput(updated.oral);
-    const grade = complete ? calculateGrade(calc.converted_sa, maxMark) : undefined;
+    const converted_sa = Number(((total_raw / 50) * maxMark).toFixed(1));
+    const grade = hasAny ? calculateGrade(converted_sa, maxMark) : undefined;
 
     setMarksGrid((prev) => ({
       ...prev,
       [studentId]: {
         ...updated,
-        calculatedSA: calc,
-        converted: complete ? calc.converted_sa : undefined,
+        calculatedSA: { written: w, oral: o, total_raw, converted_sa },
+        raw_total: hasAny ? total_raw : undefined,
+        converted: hasAny ? converted_sa : undefined,
         grade,
         hasSavedMark: false,
       },
@@ -386,8 +440,9 @@ export default function MarksEntryPage() {
 
     const calc = calculateHighSchoolFA(act1Arr.map(Number), standardsCountAct1, act2Arr.map(Number), standardsCountAct2, Number(test));
     const updated = { ...current, [activityType]: actArr, act1: act1Arr, act2: act2Arr, sadhana: test };
-    const complete = isHighSchoolFaComplete(updated, standardsCountAct1, standardsCountAct2);
-    const grade = complete ? calculateGrade(calc.total_fa, 50, selectedClass) : undefined;
+    const hasAny = act1Arr.some(hasMarksInput) || act2Arr.some(hasMarksInput) || hasMarksInput(test);
+    const total_fa = calc.total_fa;
+    const grade = hasAny ? calculateGrade(total_fa, 50, selectedClass) : undefined;
 
     setMarksGrid((prev) => ({
       ...prev,
@@ -395,7 +450,9 @@ export default function MarksEntryPage() {
         ...updated,
         [activityType]: actArr,
         calculatedHSFA: calc,
-        total_fa: complete ? calc.total_fa : undefined,
+        raw_total: hasAny ? total_fa : undefined,
+        total_fa: hasAny ? total_fa : undefined,
+        converted: hasAny ? total_fa : undefined,
         grade,
         hasSavedMark: false,
       },
@@ -405,26 +462,25 @@ export default function MarksEntryPage() {
 
   // Handle High School Test change
   const handleHighSchoolTestChange = (studentId: string, val: string) => {
-    const num = val === '' ? 0 : Math.min(20, Math.max(0, Number(val)));
+    const num = val === '' ? '' : Math.min(20, Math.max(0, Number(val)));
     const current = marksGrid[studentId] || {};
     const act1Arr = current.act1 || Array(standardsCountAct1).fill('');
     const act2Arr = current.act2 || Array(standardsCountAct2).fill('');
 
-    const calc = calculateHighSchoolFA(act1Arr.map(Number), standardsCountAct1, act2Arr.map(Number), standardsCountAct2, num);
-    const complete = isHighSchoolFaComplete(
-      { ...current, act1: act1Arr, act2: act2Arr, sadhana: val === '' ? '' : num },
-      standardsCountAct1,
-      standardsCountAct2
-    );
-    const grade = complete ? calculateGrade(calc.total_fa, 50, selectedClass) : undefined;
+    const calc = calculateHighSchoolFA(act1Arr.map(Number), standardsCountAct1, act2Arr.map(Number), standardsCountAct2, Number(num) || 0);
+    const hasAny = act1Arr.some(hasMarksInput) || act2Arr.some(hasMarksInput) || val !== '';
+    const total_fa = calc.total_fa;
+    const grade = hasAny ? calculateGrade(total_fa, 50, selectedClass) : undefined;
 
     setMarksGrid((prev) => ({
       ...prev,
       [studentId]: {
         ...current,
-        sadhana: val === '' ? '' : num,
+        sadhana: num,
         calculatedHSFA: calc,
-        total_fa: complete ? calc.total_fa : undefined,
+        raw_total: hasAny ? total_fa : undefined,
+        total_fa: hasAny ? total_fa : undefined,
+        converted: hasAny ? total_fa : undefined,
         grade,
         hasSavedMark: false,
       },
@@ -436,16 +492,18 @@ export default function MarksEntryPage() {
   const handleHighSchoolSAChange = (studentId: string, val: string) => {
     const isFirstLang = selectedSubject.includes('First Language');
     const maxAllowed = isFirstLang ? 100 : 80;
-    const num = val === '' ? 0 : Math.min(maxAllowed, Math.max(0, Number(val)));
+    const num = val === '' ? '' : Math.min(maxAllowed, Math.max(0, Number(val)));
 
     const current = marksGrid[studentId] || {};
-    const grade = val === '' ? undefined : calculateGrade(num, maxAllowed);
+    const grade = val === '' ? undefined : calculateGrade(Number(num), maxAllowed, selectedClass);
 
     setMarksGrid((prev) => ({
       ...prev,
       [studentId]: {
         ...current,
-        sa_marks: val === '' ? '' : num,
+        sa_marks: num,
+        raw_total: val === '' ? undefined : Number(num),
+        converted: val === '' ? undefined : Number(num),
         grade,
         hasSavedMark: false,
       },
@@ -1398,10 +1456,13 @@ export default function MarksEntryPage() {
                         <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50]">
                           {language === 'kn' ? 'ಮೌಖಿಕ (10)' : 'Oral (10)'}
                         </th>
+                        <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50] bg-slate-100/70 dark:bg-slate-800/60 font-bold text-slate-700 dark:text-slate-200">
+                          {language === 'kn' ? 'ಒಟ್ಟು ಅಂಕಗಳು (50)' : 'Total Marks (50)'}
+                        </th>
                         <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50] bg-[#E3EBF3] dark:bg-[#202F42] text-[#16284F] dark:text-[#2563EB] font-bold">
                           {language === 'kn'
-                            ? `ಪರಿವರ್ತಿತ ಎಸ್‌ಎ (${selectedClass <= 5 ? 'ಗರಿಷ್ಠ 20' : 'ಗರಿಷ್ಠ 30'})`
-                            : `Converted SA (${selectedClass <= 5 ? 'Max 20' : 'Max 30'})`}
+                            ? `ಪರಿವರ್ತಿತ ಅಂಕಗಳು (${selectedClass <= 5 ? 'ಗರಿಷ್ಠ 20' : 'ಗರಿಷ್ಠ 30'})`
+                            : `Converted Marks (${selectedClass <= 5 ? 'Max 20' : 'Max 30'})`}
                         </th>
                         <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50]">
                           {language === 'kn' ? 'ಗ್ರೇಡ್' : 'Grade'}
@@ -1424,10 +1485,13 @@ export default function MarksEntryPage() {
                         <th className="py-3 px-2 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50]">
                           {language === 'kn' ? 'ಭಾಗವಹಿಸುವಿಕೆ (10)' : 'Participation (10)'}
                         </th>
+                        <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50] bg-slate-100/70 dark:bg-slate-800/60 font-bold text-slate-700 dark:text-slate-200">
+                          {language === 'kn' ? 'ಒಟ್ಟು ಅಂಕಗಳು (50)' : 'Total Marks (50)'}
+                        </th>
                         <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50] bg-[#E3EBF3] dark:bg-[#202F42] font-bold text-[#16284F] dark:text-[#2563EB]">
                           {language === 'kn'
-                            ? `ಪರಿವರ್ತಿತ ಎಫ್‌ಎ (${selectedClass <= 5 ? 'ಗರಿಷ್ಠ 15' : 'ಗರಿಷ್ಠ 10'})`
-                            : `Converted FA (${selectedClass <= 5 ? 'Max 15' : 'Max 10'})`}
+                            ? `ಪರಿವರ್ತಿತ ಅಂಕಗಳು (${selectedClass <= 5 ? 'ಗರಿಷ್ಠ 15' : 'ಗರಿಷ್ಠ 10'})`
+                            : `Converted Marks (${selectedClass <= 5 ? 'Max 15' : 'Max 10'})`}
                         </th>
                         <th className="py-3 px-3 text-center border-r border-[#D8E1EA] dark:border-[#2A3B50]">
                           {language === 'kn' ? 'ಗ್ರೇಡ್' : 'Grade'}
@@ -1498,6 +1562,9 @@ export default function MarksEntryPage() {
                               className="w-16 text-center py-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold outline-none"
                             />
                           </td>
+                          <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/40">
+                            {row.raw_total ?? '-'}
+                          </td>
                           <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 font-black text-blue-600 bg-blue-50/30">
                             {row.converted ?? '-'}
                           </td>
@@ -1524,6 +1591,9 @@ export default function MarksEntryPage() {
                               />
                             </td>
                           ))}
+                          <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/40">
+                            {row.raw_total ?? '-'}
+                          </td>
                           <td className="py-2 px-3 text-center border-r border-slate-100 dark:border-slate-800 font-black text-blue-600 bg-blue-50/30">
                             {row.converted ?? '-'}
                           </td>
