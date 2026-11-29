@@ -86,11 +86,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         (u.email && u.email.toLowerCase() === authUser.email?.toLowerCase())
     );
 
+    // If user exists in cloud public.users, use that verified role
+    let cloudRole: UserRole | undefined;
+    if (isSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        const { data: dbUser } = await client.from('users').select('*').ilike('email', authUser.email).maybeSingle();
+        if (dbUser) {
+          cloudRole = dbUser.role as UserRole;
+          if (userRecord && userRecord.role !== cloudRole) {
+            userRecord.role = cloudRole;
+            userRecord.school_id = dbUser.school_id;
+            await erpLocalDB.persistState(state);
+          }
+        }
+      } catch {}
+    }
+
     if (!userRecord) {
       userRecord = {
         id: authUser.id,
-        school_id: meta.school_id || 'school-1',
-        role: (meta.role as UserRole) || 'SCHOOL_ADMIN',
+        school_id: meta.school_id || (cloudRole === 'PLATFORM_ADMIN' ? undefined : 'school-1'),
+        role: cloudRole || (meta.role as UserRole) || 'SCHOOL_ADMIN',
         name: meta.name || authUser.email?.split('@')[0] || 'Authenticated User',
         phone: meta.phone || '9999999999',
         email: authUser.email,
