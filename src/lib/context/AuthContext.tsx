@@ -38,7 +38,7 @@ interface AuthContextType {
   switchRole: (role: UserRole, schoolId?: string, userId?: string) => void;
   switchSchool: (schoolId: string) => void;
   updateSchoolDetails: (updated: Partial<School>) => void;
-  loginWithSupabase: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
+  loginWithSupabase: (email: string, pass: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
   signUpWithSupabase: (email: string, pass: string, metadata: SignUpMetadata) => Promise<{ success: boolean; error?: string; pendingApproval?: boolean }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isSupabaseAuthActive, setIsSupabaseAuthActive] = useState<boolean>(false);
 
   // Sync Supabase Auth session with local state
-  const syncSupabaseSession = async (session: any) => {
+  const syncSupabaseSession = async (session: any, explicitUser?: User) => {
     if (!session?.user) {
       setIsSupabaseAuthActive(false);
       return;
@@ -78,48 +78,83 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const authUser = session.user;
     const meta = authUser.user_metadata || {};
     const state = await erpLocalDB.loadState();
+    const authEmailLower = authUser.email?.toLowerCase();
+    const storedActiveUserId =
+      typeof window !== 'undefined'
+        ? sessionStorage.getItem('erp_active_user') || localStorage.getItem('erp_active_user')
+        : null;
 
-    // Find or create local user record matching the authenticated Supabase user
-    let userRecord = state.users.find(
-      (u) =>
-        u.id === authUser.id ||
-        (u.email && u.email.toLowerCase() === authUser.email?.toLowerCase())
-    );
+    let userRecord: User | undefined = explicitUser;
 
-    // If user exists in cloud public.users, use that verified role and school_id
+    // If user exists in cloud public.users, use that verified role and school_id (unless explicitUser from UDISE is provided)
     let cloudRole: UserRole | undefined;
     let cloudSchoolId: string | undefined;
-    if (isSupabaseConfigured()) {
+    let cloudUser: any = null;
+    if (!explicitUser && isSupabaseConfigured() && authUser.email) {
       try {
         const client = getSupabaseClient();
         const { data: dbUsers } = await client.from('users').select('*').ilike('email', authUser.email);
         if (dbUsers && dbUsers.length > 0) {
-          // Prefer matching record that has school_id set
-          const dbUser = dbUsers.find((u: any) => u.school_id) || dbUsers[0];
-          cloudRole = dbUser.role as UserRole;
-          cloudSchoolId = dbUser.school_id || undefined;
-          if (userRecord) {
-            userRecord.role = cloudRole;
-            if (cloudSchoolId) userRecord.school_id = cloudSchoolId;
-            await erpLocalDB.persistState(state);
-          }
+          cloudUser =
+            (storedActiveUserId && dbUsers.find((u: any) => u.id === storedActiveUserId)) ||
+            dbUsers.find((u: any) => u.id === authUser.id) ||
+            dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') ||
+            dbUsers.find((u: any) => u.school_id) ||
+            dbUsers[0];
+          cloudRole = cloudUser.role as UserRole;
+          cloudSchoolId = cloudRole === 'PLATFORM_ADMIN' ? undefined : cloudUser.school_id || undefined;
         }
       } catch {}
     }
 
     if (!userRecord) {
+      // Prioritize exact user ID match (or stored session user), then PLATFORM_ADMIN, then email match
+      userRecord =
+        (storedActiveUserId
+          ? state.users.find(
+              (u) => u.id === storedActiveUserId && (!authEmailLower || u.email?.toLowerCase() === authEmailLower)
+            )
+          : undefined) ||
+        state.users.find((u) => u.id === (cloudUser?.id || authUser.id)) ||
+        state.users.find((u) => u.role === 'PLATFORM_ADMIN' && authEmailLower && u.email?.toLowerCase() === authEmailLower) ||
+        state.users.find((u) => authEmailLower && u.email?.toLowerCase() === authEmailLower);
+    }
+
+    if (userRecord && cloudRole) {
+      let changed = false;
+      if (userRecord.role !== cloudRole) {
+        userRecord.role = cloudRole;
+        changed = true;
+      }
+      if (cloudRole === 'PLATFORM_ADMIN' && userRecord.school_id) {
+        userRecord.school_id = undefined;
+        changed = true;
+      } else if (cloudSchoolId && userRecord.school_id !== cloudSchoolId) {
+        userRecord.school_id = cloudSchoolId;
+        changed = true;
+      }
+      if (changed) {
+        await erpLocalDB.persistState(state);
+      }
+    }
+
+    if (!userRecord) {
+      const resolvedRole = cloudRole || (meta.role as UserRole) || 'SCHOOL_ADMIN';
       userRecord = {
-        id: authUser.id,
-        school_id: cloudSchoolId || meta.school_id || (cloudRole === 'PLATFORM_ADMIN' ? undefined : 'school-1'),
-        role: cloudRole || (meta.role as UserRole) || 'SCHOOL_ADMIN',
-        name: meta.name || authUser.email?.split('@')[0] || 'Authenticated User',
-        phone: meta.phone || '9999999999',
+        id: cloudUser?.id || authUser.id,
+        school_id: resolvedRole === 'PLATFORM_ADMIN' ? undefined : cloudSchoolId || meta.school_id || 'school-1',
+        role: resolvedRole,
+        name: cloudUser?.name || meta.name || authUser.email?.split('@')[0] || 'Authenticated User',
+        phone: cloudUser?.phone || meta.phone || '9999999999',
         email: authUser.email,
-        designation: meta.designation || 'Teacher',
+        designation: cloudUser?.designation || meta.designation || 'Teacher',
         status: 'ACTIVE',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
+      state.users.push(userRecord);
+      await erpLocalDB.persistState(state);
+    } else if (!state.users.some((u) => u.id === userRecord!.id)) {
       state.users.push(userRecord);
       await erpLocalDB.persistState(state);
     }
@@ -150,7 +185,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('erp_is_logged_out');
       localStorage.setItem('erp_active_role', userRecord.role);
       localStorage.setItem('erp_active_user', userRecord.id);
-      if (userRecord.school_id) {
+      if (userRecord.role === 'PLATFORM_ADMIN') {
+        sessionStorage.removeItem('erp_active_school');
+        localStorage.removeItem('erp_active_school');
+      } else if (userRecord.school_id) {
         sessionStorage.setItem('erp_active_school', userRecord.school_id);
         localStorage.setItem('erp_active_school', userRecord.school_id);
       }
@@ -313,11 +351,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithSupabase = async (
     emailOrUdise: string,
     pass: string
-  ): Promise<{ success: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
     try {
       const cleanInput = emailOrUdise.trim();
       const state = await erpLocalDB.loadState();
       const isUdise = /^\d{11}$/.test(cleanInput);
+
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('erp_active_user');
+        sessionStorage.removeItem('erp_active_role');
+        sessionStorage.removeItem('erp_active_school');
+        localStorage.removeItem('erp_active_user');
+        localStorage.removeItem('erp_active_role');
+        localStorage.removeItem('erp_active_school');
+      }
 
       let cleanEmail = cleanInput;
       let matchingUser: User | undefined;
@@ -376,24 +423,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         cleanEmail = matchingUser.email;
       } else {
-        // Find matching user locally or in cloud by email
-        matchingUser = state.users.find(
-          (u) => u.email && u.email.toLowerCase() === cleanEmail.toLowerCase()
-        );
+        // Find matching user locally or in cloud by email (always prefer PLATFORM_ADMIN if email belongs to admin)
+        const lowerEmail = cleanEmail.toLowerCase();
+        matchingUser =
+          state.users.find((u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === lowerEmail) ||
+          state.users.find((u) => u.email && u.email.toLowerCase() === lowerEmail);
 
-        if (!matchingUser && isSupabaseConfigured()) {
+        if (isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data } = await client
+            const { data: dbUsers } = await client
               .from('users')
               .select('*')
-              .ilike('email', cleanEmail)
-              .limit(1)
-              .maybeSingle();
-            if (data) {
-              matchingUser = data as User;
-              state.users.push(matchingUser);
-              await erpLocalDB.persistState(state);
+              .ilike('email', cleanEmail);
+            if (dbUsers && dbUsers.length > 0) {
+              const cloudBest = (dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') || dbUsers[0]) as User;
+              if (!matchingUser || cloudBest.role === 'PLATFORM_ADMIN') {
+                matchingUser = cloudBest;
+                if (!state.users.some((u) => u.id === cloudBest.id)) {
+                  state.users.push(cloudBest);
+                  await erpLocalDB.persistState(state);
+                }
+              }
             }
           } catch {}
         }
@@ -478,7 +529,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.setItem('erp_active_user', adminUser.id);
             }
 
-            return { success: true };
+            return { success: true, role: 'PLATFORM_ADMIN' };
           }
 
           return {
@@ -489,15 +540,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // Post-auth verification: ensure user or their affiliated school is NOT revoked or unapproved
         const freshState = await erpLocalDB.loadState();
+        const authedId = data.session.user?.id;
         const authedEmail = data.session.user?.email?.toLowerCase();
-        let authedUser = freshState.users.find((u) => u.email && u.email.toLowerCase() === authedEmail);
-        
-        if (!authedUser) {
+        let authedUser: User | undefined = isUdise
+          ? matchingUser
+          : freshState.users.find((u) => u.id === authedId) ||
+            freshState.users.find((u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === authedEmail) ||
+            freshState.users.find((u) => u.email && u.email.toLowerCase() === authedEmail);
+
+        if (!isUdise && isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
             const { data: dbUsers } = await client.from('users').select('*').ilike('email', cleanEmail);
             if (dbUsers && dbUsers.length > 0) {
-              authedUser = (dbUsers.find((u: any) => u.school_id) || dbUsers[0]) as User;
+              const cloudUser = (
+                dbUsers.find((u: any) => u.id === authedId) ||
+                dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') ||
+                dbUsers.find((u: any) => u.school_id) ||
+                dbUsers[0]
+              ) as User;
+              if (!authedUser || cloudUser.role === 'PLATFORM_ADMIN' || cloudUser.id === authedId) {
+                authedUser = cloudUser;
+              }
             }
           } catch {}
         }
@@ -529,8 +593,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        await syncSupabaseSession(data.session);
-        return { success: true };
+        await syncSupabaseSession(data.session, authedUser);
+        return { success: true, role: authedUser?.role || 'SCHOOL_ADMIN' };
       }
 
       // 2. Strict check: reject offline login without Supabase credentials

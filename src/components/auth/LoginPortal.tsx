@@ -83,17 +83,26 @@ export default function LoginPortal() {
     setLoading(false);
 
     if (res.success) {
-      const state = await erpLocalDB.loadState();
-      const user = state.users.find(
-        (u) =>
-          (u.email && u.email.toLowerCase() === cleanInput.toLowerCase()) ||
-          (cleanInput.length === 11 &&
-            state.schools.some((sc) => sc.udise === cleanInput && sc.id === u.school_id && u.role === 'SCHOOL_ADMIN'))
-      );
-      if (user?.role === 'PLATFORM_ADMIN') {
+      if (res.role === 'PLATFORM_ADMIN') {
         router.replace('/platform-admin');
       } else {
-        router.replace('/dashboard');
+        const state = await erpLocalDB.loadState();
+        const lowerInput = cleanInput.toLowerCase();
+        const user =
+          state.users.find(
+            (u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === lowerInput
+          ) ||
+          state.users.find(
+            (u) =>
+              (u.email && u.email.toLowerCase() === lowerInput) ||
+              (cleanInput.length === 11 &&
+                state.schools.some((sc) => sc.udise === cleanInput && sc.id === u.school_id && u.role === 'SCHOOL_ADMIN'))
+          );
+        if (user?.role === 'PLATFORM_ADMIN') {
+          router.replace('/platform-admin');
+        } else {
+          router.replace('/dashboard');
+        }
       }
     } else {
       let msg = res.error || 'Invalid credentials or account does not exist.';

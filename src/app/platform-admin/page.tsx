@@ -31,14 +31,14 @@ import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 export default function PlatformAdminPage() {
   const router = useRouter();
   const { state, registerSchool, approveSchool, revokeSchoolAccess, reactivateSchoolAccess } = useAppState();
-  const { academicYear, userRole, switchRole } = useAuth();
+  const { academicYear, userRole, currentUser } = useAuth();
   const { t, language } = useLanguage();
 
   React.useEffect(() => {
-    if (userRole && userRole !== 'PLATFORM_ADMIN') {
+    if (currentUser && userRole !== 'PLATFORM_ADMIN') {
       router.replace('/dashboard');
     }
-  }, [userRole, router]);
+  }, [currentUser, userRole, router]);
 
   if (userRole !== 'PLATFORM_ADMIN') {
     return (
