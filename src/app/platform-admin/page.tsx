@@ -449,9 +449,9 @@ export default function PlatformAdminPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {allSchoolsList.map((sch) => (
                     <tr key={sch.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 max-w-[200px] truncate">
-                        {getSchoolName(sch, language)}
-                        <div className="text-[10px] text-slate-500 font-normal">
+                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 min-w-[240px] whitespace-normal break-words">
+                        <div className="leading-snug">{getSchoolName(sch, language)}</div>
+                        <div className="text-[10px] text-slate-500 font-normal mt-0.5">
                           {getLocationName(sch.taluk, language, sch.taluk_kannada)}, {getLocationName(sch.district, language, sch.district_kannada)}
                         </div>
                       </td>
@@ -588,9 +588,9 @@ export default function PlatformAdminPage() {
                 <tbody className="divide-y divide-amber-100 dark:divide-slate-800">
                   {pendingSchoolsList.map((sch) => (
                     <tr key={sch.id} className="hover:bg-amber-50/50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100">
-                        {getSchoolName(sch, language)}
-                        <div className="text-[10px] text-slate-500 font-normal">
+                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 min-w-[240px] whitespace-normal break-words">
+                        <div className="leading-snug">{getSchoolName(sch, language)}</div>
+                        <div className="text-[10px] text-slate-500 font-normal mt-0.5">
                           {getLocationName(sch.taluk, language, sch.taluk_kannada)}, {getLocationName(sch.district, language, sch.district_kannada)}
                         </div>
                       </td>
@@ -683,9 +683,9 @@ export default function PlatformAdminPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {activeSchoolsList.map((sch) => (
                     <tr key={sch.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 max-w-[200px] truncate">
-                        {getSchoolName(sch, language)}
-                        <div className="text-[10px] text-slate-400 font-normal">
+                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 min-w-[240px] whitespace-normal break-words">
+                        <div className="leading-snug">{getSchoolName(sch, language)}</div>
+                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">
                           {getLocationName(sch.taluk, language, sch.taluk_kannada)}, {getLocationName(sch.district, language, sch.district_kannada)}
                         </div>
                       </td>
@@ -788,9 +788,9 @@ export default function PlatformAdminPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {revokedSchoolsList.map((sch) => (
                     <tr key={sch.id} className="hover:bg-rose-50/30 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 max-w-[200px] truncate">
-                        {getSchoolName(sch, language)}
-                        <div className="text-[10px] text-slate-400 font-normal">
+                      <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100 min-w-[240px] whitespace-normal break-words">
+                        <div className="leading-snug">{getSchoolName(sch, language)}</div>
+                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">
                           {getLocationName(sch.taluk, language, sch.taluk_kannada)}, {getLocationName(sch.district, language, sch.district_kannada)}
                         </div>
                       </td>
