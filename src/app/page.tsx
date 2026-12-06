@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import { useAuth } from '@/lib/context/AuthContext';
+import { useAuth, isAuthorizedPlatformAdmin } from '@/lib/context/AuthContext';
 import DashboardPage from './dashboard/page';
 import PlatformAdminPage from './platform-admin/page';
 
 export default function HomePage() {
-  const { userRole } = useAuth();
+  const { currentUser } = useAuth();
 
-  if (userRole === 'PLATFORM_ADMIN') {
+  if (isAuthorizedPlatformAdmin(currentUser)) {
     return <PlatformAdminPage />;
   }
 

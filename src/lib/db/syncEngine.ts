@@ -410,7 +410,12 @@ class SyncEngine {
       // 2. Users (Faculty & Staff)
       if (state.users && state.users.length > 0) {
         const usersToSync = state.users.filter(
-          (u) => u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' && u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f'
+          (u) =>
+            u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
+            u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
+            u.id !== 'a0000000-0000-0000-0000-000000000001' &&
+            u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
         );
         onProgress?.(`Uploading ${usersToSync.length} users/faculty...`);
         const { error } = await client.from('users').upsert(
@@ -851,10 +856,22 @@ class SyncEngine {
 
       // 2. Users
       onProgress?.('Fetching faculty from Cloud...');
-      const { data: usersData, error: uErr } = await client.from('users').select('*');
-      if (!uErr && usersData && usersData.length > 0) {
+      const { data: rawUsersData, error: uErr } = await client.from('users').select('*');
+      if (!uErr && rawUsersData && rawUsersData.length > 0) {
+        const usersData = rawUsersData.filter(
+          (u: any) =>
+            u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
+            u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
+            u.id !== 'a0000000-0000-0000-0000-000000000001' &&
+            u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+        );
         const existingIds = new Set(usersData.map((u: any) => u.id));
-        const kept = currentState.users.filter((u) => !existingIds.has(u.id));
+        const kept = currentState.users.filter(
+          (u) =>
+            !existingIds.has(u.id) &&
+            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+        );
         currentState.users = [...usersData, ...kept];
         counts.users = usersData.length;
       }

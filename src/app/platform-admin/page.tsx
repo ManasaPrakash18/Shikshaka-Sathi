@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAppState, calculateAcademicYearExpiry } from '@/lib/context/AppStateContext';
-import { useAuth } from '@/lib/context/AuthContext';
+import { useAuth, isAuthorizedPlatformAdmin } from '@/lib/context/AuthContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { School, SchoolStatus } from '@/lib/types';
 import { validatePhone } from '@/lib/utils/validators';
@@ -33,14 +33,15 @@ export default function PlatformAdminPage() {
   const { state, registerSchool, approveSchool, revokeSchoolAccess, reactivateSchoolAccess } = useAppState();
   const { academicYear, userRole, currentUser } = useAuth();
   const { t, language } = useLanguage();
+  const isPlatformAdmin = isAuthorizedPlatformAdmin(currentUser);
 
   React.useEffect(() => {
-    if (currentUser && userRole !== 'PLATFORM_ADMIN') {
+    if (currentUser && !isPlatformAdmin) {
       router.replace('/dashboard');
     }
-  }, [currentUser, userRole, router]);
+  }, [currentUser, isPlatformAdmin, router]);
 
-  if (userRole !== 'PLATFORM_ADMIN') {
+  if (!isPlatformAdmin) {
     return (
       <div className="p-8 rounded-3xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-blue-900 dark:text-blue-200 space-y-3">
         <h2 className="text-xl font-black">Redirecting to Dashboard...</h2>

@@ -16,19 +16,19 @@ import {
   Phone,
   Building,
 } from 'lucide-react';
-import { useAuth } from '@/lib/context/AuthContext';
+import { useAuth, isAuthorizedPlatformAdmin } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { getSchoolName, getHMName, getLocationName } from '@/lib/utils/kannadaNames';
 import PlatformAdminPage from '../platform-admin/page';
 
 export default function DashboardPage() {
-  const { currentSchool, academicYear, userRole } = useAuth();
+  const { currentSchool, academicYear, userRole, currentUser } = useAuth();
   const { state } = useAppState();
   const { t, language } = useLanguage();
 
   // Strict role check: Platform Admin only has access to School Access Management
-  if (userRole === 'PLATFORM_ADMIN') {
+  if (isAuthorizedPlatformAdmin(currentUser)) {
     return <PlatformAdminPage />;
   }
 

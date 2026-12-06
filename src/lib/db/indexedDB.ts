@@ -253,8 +253,14 @@ class ERPLocalDB {
           const staleAdminIds = new Set([
             '84b54247-a8a6-4fd5-be0b-741b98081f1f',
             '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f',
+            'a0000000-0000-0000-0000-000000000001',
+            '4e4a6134-8cb7-4db0-bd7e-b92835698507',
           ]);
-          const filteredUsers = idbState.users.filter((u) => !staleAdminIds.has(u.id));
+          const filteredUsers = idbState.users.filter(
+            (u) =>
+              !staleAdminIds.has(u.id) &&
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          );
           if (filteredUsers.length !== idbState.users.length) {
             idbState.users = filteredUsers;
             needsUpdate = true;

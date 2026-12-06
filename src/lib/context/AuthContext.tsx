@@ -46,6 +46,15 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+export const AUTHORIZED_PLATFORM_ADMIN_EMAIL = 'manasac399@gmail.com';
+
+export function isAuthorizedPlatformAdmin(user?: Partial<User> | null): boolean {
+  return (
+    user?.role === 'PLATFORM_ADMIN' &&
+    Boolean(user?.email && user.email.toLowerCase() === AUTHORIZED_PLATFORM_ADMIN_EMAIL)
+  );
+}
+
 export function calculateCurrentAcademicYear(date: Date = new Date()): string {
   const month = date.getMonth(); // 0 is Jan, 4 is May, 5 is June
   const year = date.getFullYear();
@@ -93,12 +102,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!explicitUser && isSupabaseConfigured() && authUser.email) {
       try {
         const client = getSupabaseClient();
-        const { data: dbUsers } = await client.from('users').select('*').ilike('email', authUser.email);
-        if (dbUsers && dbUsers.length > 0) {
+        const { data: rawDbUsers } = await client.from('users').select('*').ilike('email', authUser.email);
+        const dbUsers = (rawDbUsers || []).filter(
+          (u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+        );
+        if (dbUsers.length > 0) {
           cloudUser =
             (storedActiveUserId && dbUsers.find((u: any) => u.id === storedActiveUserId)) ||
             dbUsers.find((u: any) => u.id === authUser.id) ||
-            dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') ||
+            dbUsers.find((u: any) => isAuthorizedPlatformAdmin(u)) ||
             dbUsers.find((u: any) => u.school_id) ||
             dbUsers[0];
           cloudRole = cloudUser.role as UserRole;
@@ -107,17 +119,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {}
     }
 
+    const activeStateUsers = state.users.filter(
+      (u) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+    );
+
     if (!userRecord) {
-      // Prioritize exact user ID match (or stored session user), then PLATFORM_ADMIN, then email match
+      // Prioritize exact user ID match (or stored session user), then authorized PLATFORM_ADMIN, then email match
       userRecord =
         (storedActiveUserId
-          ? state.users.find(
+          ? activeStateUsers.find(
               (u) => u.id === storedActiveUserId && (!authEmailLower || u.email?.toLowerCase() === authEmailLower)
             )
           : undefined) ||
-        state.users.find((u) => u.id === (cloudUser?.id || authUser.id)) ||
-        state.users.find((u) => u.role === 'PLATFORM_ADMIN' && authEmailLower && u.email?.toLowerCase() === authEmailLower) ||
-        state.users.find((u) => authEmailLower && u.email?.toLowerCase() === authEmailLower);
+        activeStateUsers.find((u) => u.id === (cloudUser?.id || authUser.id)) ||
+        activeStateUsers.find(
+          (u) => isAuthorizedPlatformAdmin(u) && authEmailLower && u.email?.toLowerCase() === authEmailLower
+        ) ||
+        activeStateUsers.find((u) => authEmailLower && u.email?.toLowerCase() === authEmailLower);
+    }
+
+    // Revoke any legacy/unauthorized Platform Admin account session immediately
+    if (
+      authEmailLower === 'admin@karnataka.gov.in' ||
+      (userRecord?.role === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdmin(userRecord)) ||
+      (!userRecord && !cloudUser && authEmailLower === 'hbprakash111@gmail.com')
+    ) {
+      await signOutUser();
+      setIsSupabaseAuthActive(false);
+      setCurrentUser(null);
+      setCurrentSchool(null);
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('erp_is_logged_out', 'true');
+        sessionStorage.removeItem('erp_active_role');
+        sessionStorage.removeItem('erp_active_user');
+        sessionStorage.removeItem('erp_active_school');
+        localStorage.setItem('erp_is_logged_out', 'true');
+        localStorage.removeItem('erp_active_role');
+        localStorage.removeItem('erp_active_user');
+        localStorage.removeItem('erp_active_school');
+      }
+      return;
     }
 
     if (userRecord && cloudRole) {
@@ -253,9 +294,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (savedUserId) {
         const foundUser = state.users.find((u) => u.id === savedUserId);
-        if (foundUser) setCurrentUser(foundUser);
+        if (foundUser && (foundUser.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(foundUser))) {
+          setCurrentUser(foundUser);
+        }
       } else if (savedRole === 'PLATFORM_ADMIN') {
-        const admin = state.users.find((u) => u.role === 'PLATFORM_ADMIN');
+        const admin = state.users.find((u) => isAuthorizedPlatformAdmin(u));
         if (admin) setCurrentUser(admin);
         setCurrentSchool(null);
       }
@@ -276,7 +319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let targetSchool: School | undefined;
 
     if (role === 'PLATFORM_ADMIN') {
-      targetUser = state.users.find((u) => u.role === 'PLATFORM_ADMIN');
+      targetUser = state.users.find((u) => isAuthorizedPlatformAdmin(u));
       targetSchool = undefined;
     } else {
       const schId = schoolId || currentSchool?.id || 'school-1';
@@ -423,22 +466,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         cleanEmail = matchingUser.email;
       } else {
-        // Find matching user locally or in cloud by email (always prefer PLATFORM_ADMIN if email belongs to admin)
         const lowerEmail = cleanEmail.toLowerCase();
+        if (lowerEmail === 'admin@karnataka.gov.in') {
+          return {
+            success: false,
+            error: `Platform Admin access for ${cleanEmail} has been revoked. Please sign in with ${AUTHORIZED_PLATFORM_ADMIN_EMAIL}.`,
+          };
+        }
+
+        // Find matching user locally or in cloud by email (only authorized email may hold PLATFORM_ADMIN)
+        const eligibleLocalUsers = state.users.filter(
+          (u) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+        );
         matchingUser =
-          state.users.find((u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === lowerEmail) ||
-          state.users.find((u) => u.email && u.email.toLowerCase() === lowerEmail);
+          eligibleLocalUsers.find(
+            (u) => isAuthorizedPlatformAdmin(u) && u.email && u.email.toLowerCase() === lowerEmail
+          ) ||
+          eligibleLocalUsers.find((u) => u.email && u.email.toLowerCase() === lowerEmail);
 
         if (isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data: dbUsers } = await client
+            const { data: rawDbUsers } = await client
               .from('users')
               .select('*')
               .ilike('email', cleanEmail);
-            if (dbUsers && dbUsers.length > 0) {
-              const cloudBest = (dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') || dbUsers[0]) as User;
-              if (!matchingUser || cloudBest.role === 'PLATFORM_ADMIN') {
+            const dbUsers = (rawDbUsers || []).filter(
+              (u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+            );
+            if (dbUsers.length > 0) {
+              const cloudBest = (
+                dbUsers.find((u: any) => isAuthorizedPlatformAdmin(u)) || dbUsers[0]
+              ) as User;
+              if (!matchingUser || isAuthorizedPlatformAdmin(cloudBest)) {
                 matchingUser = cloudBest;
                 if (!state.users.some((u) => u.id === cloudBest.id)) {
                   state.users.push(cloudBest);
@@ -496,7 +556,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             error?.message?.toLowerCase().includes('schema cache') ||
             (error as any)?.status === 500;
 
-          if (isServerError && (matchingUser?.role === 'PLATFORM_ADMIN' || cleanEmail.toLowerCase() === 'manasac399@gmail.com')) {
+          if (isServerError && cleanEmail.toLowerCase() === AUTHORIZED_PLATFORM_ADMIN_EMAIL) {
             console.warn('Supabase Auth encountered GoTrue schema error. Authorizing Platform Admin via verified database record.');
             const adminUser: User = matchingUser || {
               id: '71416c8a-72e8-41cc-95cc-429d3011b1e0',
@@ -542,28 +602,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const freshState = await erpLocalDB.loadState();
         const authedId = data.session.user?.id;
         const authedEmail = data.session.user?.email?.toLowerCase();
+        const eligibleUsers = freshState.users.filter(
+          (u) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+        );
         let authedUser: User | undefined = isUdise
           ? matchingUser
-          : freshState.users.find((u) => u.id === authedId) ||
-            freshState.users.find((u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === authedEmail) ||
-            freshState.users.find((u) => u.email && u.email.toLowerCase() === authedEmail);
+          : eligibleUsers.find((u) => u.id === authedId) ||
+            eligibleUsers.find((u) => isAuthorizedPlatformAdmin(u) && u.email && u.email.toLowerCase() === authedEmail) ||
+            eligibleUsers.find((u) => u.email && u.email.toLowerCase() === authedEmail);
 
         if (!isUdise && isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data: dbUsers } = await client.from('users').select('*').ilike('email', cleanEmail);
-            if (dbUsers && dbUsers.length > 0) {
+            const { data: rawDbUsers } = await client.from('users').select('*').ilike('email', cleanEmail);
+            const dbUsers = (rawDbUsers || []).filter(
+              (u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
+            );
+            if (dbUsers.length > 0) {
               const cloudUser = (
                 dbUsers.find((u: any) => u.id === authedId) ||
-                dbUsers.find((u: any) => u.role === 'PLATFORM_ADMIN') ||
+                dbUsers.find((u: any) => isAuthorizedPlatformAdmin(u)) ||
                 dbUsers.find((u: any) => u.school_id) ||
                 dbUsers[0]
               ) as User;
-              if (!authedUser || cloudUser.role === 'PLATFORM_ADMIN' || cloudUser.id === authedId) {
+              if (!authedUser || isAuthorizedPlatformAdmin(cloudUser) || cloudUser.id === authedId) {
                 authedUser = cloudUser;
               }
             }
           } catch {}
+        }
+
+        if (
+          authedEmail === 'admin@karnataka.gov.in' ||
+          (authedUser?.role === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdmin(authedUser)) ||
+          (!authedUser && authedEmail === 'hbprakash111@gmail.com')
+        ) {
+          await signOutUser();
+          return {
+            success: false,
+            error: `Platform Admin access has been updated. Please sign in with ${AUTHORIZED_PLATFORM_ADMIN_EMAIL}.`,
+          };
         }
 
         if (authedUser && authedUser.role !== 'PLATFORM_ADMIN' && authedUser.school_id) {
