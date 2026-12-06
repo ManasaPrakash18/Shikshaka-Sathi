@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Shield,
@@ -22,7 +22,7 @@ import {
   Briefcase,
   Sparkles,
 } from 'lucide-react';
-import { useAuth } from '@/lib/context/AuthContext';
+import { useAuth, isAuthorizedPlatformAdmin } from '@/lib/context/AuthContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { UserRole } from '@/lib/types';
 import { erpLocalDB } from '@/lib/db/indexedDB';
@@ -32,8 +32,18 @@ import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function LoginPortal() {
   const router = useRouter();
-  const { switchRole, loginWithSupabase, signUpWithSupabase, resetPassword } = useAuth();
+  const { currentUser, switchRole, loginWithSupabase, signUpWithSupabase, resetPassword } = useAuth();
   const { language } = useLanguage();
+
+  useEffect(() => {
+    if (currentUser) {
+      if (isAuthorizedPlatformAdmin(currentUser)) {
+        router.replace('/platform-admin');
+      } else {
+        router.replace('/dashboard');
+      }
+    }
+  }, [currentUser, router]);
 
   // Active tab: SIGN_IN | REGISTER | FORGOT_PASSWORD
   const [activeTab, setActiveTab] = useState<'SIGN_IN' | 'REGISTER' | 'FORGOT_PASSWORD'>('SIGN_IN');
@@ -79,38 +89,27 @@ export default function LoginPortal() {
     }
 
     setLoading(true);
-    const res = await loginWithSupabase(cleanInput, signInPassword);
-    setLoading(false);
+    try {
+      const res = await loginWithSupabase(cleanInput, signInPassword);
 
-    if (res.success) {
-      if (res.role === 'PLATFORM_ADMIN') {
-        router.replace('/platform-admin');
-      } else {
-        const state = await erpLocalDB.loadState();
-        const lowerInput = cleanInput.toLowerCase();
-        const user =
-          state.users.find(
-            (u) => u.role === 'PLATFORM_ADMIN' && u.email && u.email.toLowerCase() === lowerInput
-          ) ||
-          state.users.find(
-            (u) =>
-              (u.email && u.email.toLowerCase() === lowerInput) ||
-              (cleanInput.length === 11 &&
-                state.schools.some((sc) => sc.udise === cleanInput && sc.id === u.school_id && u.role === 'SCHOOL_ADMIN'))
-          );
-        if (user?.role === 'PLATFORM_ADMIN') {
+      if (res.success) {
+        if (res.role === 'PLATFORM_ADMIN') {
           router.replace('/platform-admin');
         } else {
           router.replace('/dashboard');
         }
+      } else {
+        let msg = res.error || 'Invalid credentials or account does not exist.';
+        if (msg.toLowerCase().includes('email not confirmed')) {
+          msg =
+            'Email not confirmed. Please check your confirmation email or ask an administrator to confirm your access.';
+        }
+        setErrorMsg(msg);
       }
-    } else {
-      let msg = res.error || 'Invalid credentials or account does not exist.';
-      if (msg.toLowerCase().includes('email not confirmed')) {
-        msg =
-          'Email not confirmed. Please check your confirmation email or ask an administrator to confirm your access.';
-      }
-      setErrorMsg(msg);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to sign in right now. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 

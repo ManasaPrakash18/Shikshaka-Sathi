@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { User, School, UserRole } from '../types';
 import { erpLocalDB } from '../db/indexedDB';
 import { syncEngine } from '../db/syncEngine';
@@ -61,6 +61,22 @@ export function getFacultyAuthEmail(userId: string): string {
   return `faculty_${sanitized}@school.internal`;
 }
 
+function withTimeout<T>(promise: PromiseLike<T>, ms = 10000, label = 'Request timed out'): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms);
+    Promise.resolve(promise).then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export function calculateCurrentAcademicYear(date: Date = new Date()): string {
   const month = date.getMonth(); // 0 is Jan, 4 is May, 5 is June
   const year = date.getFullYear();
@@ -81,6 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAcademicYearState(calculateCurrentAcademicYear());
   }, []);
   const [isSupabaseAuthActive, setIsSupabaseAuthActive] = useState<boolean>(false);
+  const isAuthenticatingRef = useRef<boolean>(false);
 
   // Sync Supabase Auth session with local state
   const syncSupabaseSession = async (session: any, explicitUser?: User) => {
@@ -112,11 +129,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const client = getSupabaseClient();
         let rawDbUsers: any[] | null = null;
         if (metaUserId) {
-          const { data } = await client.from('users').select('*').eq('id', metaUserId);
+          const { data } = await withTimeout(client.from('users').select('*').eq('id', metaUserId), 6000);
           rawDbUsers = data;
         }
         if ((!rawDbUsers || rawDbUsers.length === 0) && authUser.email && !isScopedFacultyAuth) {
-          const { data } = await client.from('users').select('*').ilike('email', authUser.email);
+          const { data } = await withTimeout(client.from('users').select('*').ilike('email', authUser.email), 6000);
           rawDbUsers = data;
         }
         const dbUsers = (rawDbUsers || []).filter(
@@ -271,7 +288,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // 2. Listen to real-time Supabase Auth state changes
       const { data: authListener } = onAuthStateChange((event, session) => {
         if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-          syncSupabaseSession(session);
+          if (isAuthenticatingRef.current) return;
+          setTimeout(() => {
+            syncSupabaseSession(session);
+          }, 0);
         } else if (event === 'SIGNED_OUT') {
           setIsSupabaseAuthActive(false);
         }
@@ -418,6 +438,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     emailOrUdise: string,
     pass: string
   ): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
+    isAuthenticatingRef.current = true;
     try {
       const cleanInput = emailOrUdise.trim();
       const state = await erpLocalDB.loadState();
@@ -442,7 +463,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!matchingSchool && isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data } = await client.from('schools').select('*').eq('udise', cleanInput).maybeSingle();
+            const { data } = await withTimeout(
+              client.from('schools').select('*').eq('udise', cleanInput).maybeSingle(),
+              6000
+            );
             if (data) {
               matchingSchool = data as School;
               state.schools.push(matchingSchool);
@@ -466,13 +490,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!matchingUser && isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data } = await client
-              .from('users')
-              .select('*')
-              .eq('school_id', matchingSchool.id)
-              .eq('role', 'SCHOOL_ADMIN')
-              .limit(1)
-              .maybeSingle();
+            const { data } = await withTimeout(
+              client
+                .from('users')
+                .select('*')
+                .eq('school_id', matchingSchool.id)
+                .eq('role', 'SCHOOL_ADMIN')
+                .limit(1)
+                .maybeSingle(),
+              6000
+            );
             if (data) {
               matchingUser = data as User;
               state.users.push(matchingUser);
@@ -512,19 +539,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (isSupabaseConfigured()) {
           try {
             const client = getSupabaseClient();
-            const { data: rawDbUsers } = await client
-              .from('users')
-              .select('*')
-              .ilike('email', cleanEmail);
+            const { data: rawDbUsers } = await withTimeout(
+              client
+                .from('users')
+                .select('*')
+                .ilike('email', cleanEmail),
+              6000
+            );
+            let stateChanged = false;
             (rawDbUsers || [])
               .filter((u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u))
               .forEach((u: any) => {
                 userMap.set(u.id, u as User);
                 if (!state.users.some((existing) => existing.id === u.id)) {
                   state.users.push(u as User);
+                  stateChanged = true;
                 }
               });
-            await erpLocalDB.persistState(state);
+            if (stateChanged) {
+              await erpLocalDB.persistState(state);
+            }
           } catch {}
         }
 
@@ -583,18 +617,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const activeCandidates = candidateEmailUsers.filter(
             (u) => u.role !== 'PLATFORM_ADMIN' && u.status !== 'REVOKED'
           );
+          const activatedCandidates = activeCandidates.filter((u) => !u.activation_token).slice(0, 5);
 
-          for (const candidate of activeCandidates) {
-            const scopedEmail = getFacultyAuthEmail(candidate.id);
-            const { data: scopedData, error: scopedErr } = await signInWithEmail(scopedEmail, pass);
-            if (!scopedErr && scopedData?.session) {
+          if (activatedCandidates.length > 0) {
+            const scopedAttempts = await Promise.all(
+              activatedCandidates.map(async (candidate) => {
+                try {
+                  const res = await withTimeout(
+                    signInWithEmail(getFacultyAuthEmail(candidate.id), pass),
+                    10000,
+                    'Authentication timed out'
+                  );
+                  return { candidate, res };
+                } catch (err: any) {
+                  return { candidate, res: { data: null, error: err } };
+                }
+              })
+            );
+
+            const matched = scopedAttempts.find((a) => !a.res.error && a.res.data?.session);
+            if (matched && matched.res.data?.session) {
+              const candidate = matched.candidate;
               if (candidate.school_id) {
                 const freshState = await erpLocalDB.loadState();
                 let sch = freshState.schools.find((s) => s.id === candidate.school_id);
                 if (!sch) {
                   try {
                     const client = getSupabaseClient();
-                    const { data: dbSch } = await client.from('schools').select('*').eq('id', candidate.school_id).maybeSingle();
+                    const { data: dbSch } = await withTimeout(
+                      client.from('schools').select('*').eq('id', candidate.school_id).maybeSingle(),
+                      6000
+                    );
                     if (dbSch) sch = dbSch as School;
                   } catch {}
                 }
@@ -614,7 +667,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 }
               }
 
-              await syncSupabaseSession(scopedData.session, candidate);
+              await syncSupabaseSession(matched.res.data.session, candidate);
               return { success: true, role: candidate.role };
             }
           }
@@ -638,7 +691,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        const { data, error } = await signInWithEmail(cleanEmail, pass);
+        const { data, error } = await withTimeout(
+          signInWithEmail(cleanEmail, pass),
+          10000,
+          'Login request timed out. Please check your internet connection and retry.'
+        );
         if (error || !data?.session) {
           // If GoTrue encounters a server/schema error (e.g. 500 "Database error querying schema"),
           // check if user is a designated PLATFORM_ADMIN in public.users or local DB
@@ -778,6 +835,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     } catch (e: any) {
       return { success: false, error: e?.message || 'Login failed' };
+    } finally {
+      isAuthenticatingRef.current = false;
     }
   };
 
@@ -786,6 +845,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     pass: string,
     metadata: SignUpMetadata
   ): Promise<{ success: boolean; error?: string; pendingApproval?: boolean }> => {
+    isAuthenticatingRef.current = true;
     try {
       const cleanEmail = email.trim();
       const isFacultyActivation = Boolean(metadata.existingUserId && metadata.role !== 'PLATFORM_ADMIN');
@@ -919,6 +979,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e?.message || 'Registration failed' };
+    } finally {
+      isAuthenticatingRef.current = false;
     }
   };
 

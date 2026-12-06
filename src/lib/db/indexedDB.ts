@@ -137,6 +137,7 @@ export function getInitialState(): ERPStorageState {
 
 class ERPLocalDB {
   private dbPromise: Promise<IDBDatabase | null> | null = null;
+  private loadPromise: Promise<ERPStorageState> | null = null;
   private state: ERPStorageState | null = null;
   private listeners: ((state: ERPStorageState) => void)[] = [];
   private broadcastChannel: BroadcastChannel | null = null;
@@ -185,6 +186,14 @@ class ERPLocalDB {
   private initDB(): Promise<IDBDatabase | null> {
     if (!this.dbPromise && typeof window !== 'undefined' && 'indexedDB' in window) {
       this.dbPromise = new Promise((resolve) => {
+        let settled = false;
+        const finish = (db: IDBDatabase | null) => {
+          if (!settled) {
+            settled = true;
+            resolve(db);
+          }
+        };
+        const timer = setTimeout(() => finish(null), 1500);
         try {
           const request = window.indexedDB.open(DB_NAME, DB_VERSION);
           request.onupgradeneeded = (e: any) => {
@@ -193,13 +202,23 @@ class ERPLocalDB {
               db.createObjectStore('app_data', { keyPath: 'key' });
             }
           };
-          request.onsuccess = () => resolve(request.result);
+          request.onsuccess = () => {
+            clearTimeout(timer);
+            finish(request.result);
+          };
           request.onerror = () => {
+            clearTimeout(timer);
             console.warn('IndexedDB open error, falling back to localStorage');
-            resolve(null);
+            finish(null);
+          };
+          request.onblocked = () => {
+            clearTimeout(timer);
+            console.warn('IndexedDB open blocked, falling back to localStorage');
+            finish(null);
           };
         } catch {
-          resolve(null);
+          clearTimeout(timer);
+          finish(null);
         }
       });
     }
@@ -213,20 +232,38 @@ class ERPLocalDB {
       return getInitialState();
     }
 
-    try {
-      const db = await this.initDB();
-      if (db) {
-        const idbState = await new Promise<ERPStorageState | null>((resolve) => {
-          try {
-            const tx = db.transaction('app_data', 'readonly');
-            const store = tx.objectStore('app_data');
-            const req = store.get('root_state');
-            req.onsuccess = () => resolve(req.result ? req.result.data : null);
-            req.onerror = () => resolve(null);
-          } catch {
-            resolve(null);
-          }
-        });
+    if (this.loadPromise) return this.loadPromise;
+
+    this.loadPromise = (async () => {
+      try {
+        const db = await this.initDB();
+        if (db) {
+          const idbState = await new Promise<ERPStorageState | null>((resolve) => {
+            let settled = false;
+            const finish = (val: ERPStorageState | null) => {
+              if (!settled) {
+                settled = true;
+                resolve(val);
+              }
+            };
+            const timer = setTimeout(() => finish(null), 1500);
+            try {
+              const tx = db.transaction('app_data', 'readonly');
+              const store = tx.objectStore('app_data');
+              const req = store.get('root_state');
+              req.onsuccess = () => {
+                clearTimeout(timer);
+                finish(req.result ? req.result.data : null);
+              };
+              req.onerror = () => {
+                clearTimeout(timer);
+                finish(null);
+              };
+            } catch {
+              clearTimeout(timer);
+              finish(null);
+            }
+          });
 
         if (idbState) {
           // Merge newly available seed data (such as new students, schools, TCs) if missing
@@ -340,10 +377,17 @@ class ERPLocalDB {
       console.warn('Error reading local storage:', err);
     }
 
-    // Default seed
-    this.state = getInitialState();
-    await this.persistState(this.state);
-    return this.state;
+      // Default seed
+      this.state = getInitialState();
+      await this.persistState(this.state);
+      return this.state;
+    })();
+
+    try {
+      return await this.loadPromise;
+    } finally {
+      this.loadPromise = null;
+    }
   }
 
   public async persistState(newState: ERPStorageState, broadcast = true): Promise<void> {

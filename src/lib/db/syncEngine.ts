@@ -834,9 +834,35 @@ class SyncEngine {
     const counts: Record<string, number> = {};
 
     try {
+      onProgress?.('Fetching cloud records...');
+      const [
+        schoolsRes,
+        usersRes,
+        studentsRes,
+        marksRes,
+        ccRes,
+        fsRes,
+        tcRes,
+        studyRes,
+        calRes,
+        logRes,
+        achRes,
+      ] = await Promise.all([
+        client.from('schools').select('*'),
+        client.from('users').select('*'),
+        client.from('students').select('*'),
+        client.from('assessment_records').select('*'),
+        client.from('co_curricular_grades').select('*'),
+        client.from('former_students').select('*'),
+        client.from('transfer_certificates').select('*'),
+        client.from('study_certificates').select('*'),
+        client.from('academic_calendar_events').select('*'),
+        client.from('student_audit_logs').select('*'),
+        client.from('school_achievements').select('*'),
+      ]);
+
       // 1. Schools
-      onProgress?.('Fetching schools from Cloud...');
-      const { data: schoolsData, error: sErr } = await client.from('schools').select('*');
+      const { data: schoolsData, error: sErr } = schoolsRes;
       if (!sErr && schoolsData && schoolsData.length > 0) {
         const cloudMap = new Map(schoolsData.map((s: any) => [s.id, s]));
         const mergedSchools = currentState.schools.map((localSchool) => {
@@ -857,8 +883,7 @@ class SyncEngine {
       }
 
       // 2. Users
-      onProgress?.('Fetching faculty from Cloud...');
-      const { data: rawUsersData, error: uErr } = await client.from('users').select('*');
+      const { data: rawUsersData, error: uErr } = usersRes;
       if (!uErr && rawUsersData && rawUsersData.length > 0) {
         const usersData = rawUsersData.filter(
           (u: any) =>
@@ -881,8 +906,7 @@ class SyncEngine {
       }
 
       // 3. Students
-      onProgress?.('Fetching students from Cloud...');
-      const { data: studentsData, error: stErr } = await client.from('students').select('*');
+      const { data: studentsData, error: stErr } = studentsRes;
       if (!stErr && studentsData && studentsData.length > 0) {
         // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
         const normalizedStudents = studentsData.map((st: any) => ({
@@ -900,8 +924,7 @@ class SyncEngine {
       }
 
       // 4. Assessment Records
-      onProgress?.('Fetching marks from Cloud...');
-      const { data: marksData, error: mErr } = await client.from('assessment_records').select('*');
+      const { data: marksData, error: mErr } = marksRes;
       if (!mErr && marksData && marksData.length > 0) {
         const existingIds = new Set(marksData.map((m: any) => m.id));
         const kept = currentState.assessments.filter((m) => !existingIds.has(m.id));
@@ -910,8 +933,7 @@ class SyncEngine {
       }
 
       // 5. Co-Curricular
-      onProgress?.('Fetching co-curricular grades from Cloud...');
-      const { data: ccData, error: ccErr } = await client.from('co_curricular_grades').select('*');
+      const { data: ccData, error: ccErr } = ccRes;
       if (!ccErr && ccData && ccData.length > 0) {
         const existingIds = new Set(ccData.map((c: any) => c.id));
         const kept = currentState.coCurricular.filter((c) => !existingIds.has(c.id));
@@ -920,8 +942,7 @@ class SyncEngine {
       }
 
       // 6. Former Students
-      onProgress?.('Fetching former students from Cloud...');
-      const { data: fsData, error: fsErr } = await client.from('former_students').select('*');
+      const { data: fsData, error: fsErr } = fsRes;
       if (!fsErr && fsData && fsData.length > 0) {
         const existingIds = new Set(fsData.map((f: any) => f.id));
         const kept = currentState.formerStudents.filter((f) => !existingIds.has(f.id));
@@ -930,8 +951,7 @@ class SyncEngine {
       }
 
       // 7. Transfer Certificates
-      onProgress?.('Fetching transfer certificates from Cloud...');
-      const { data: tcData, error: tcErr } = await client.from('transfer_certificates').select('*');
+      const { data: tcData, error: tcErr } = tcRes;
       if (!tcErr && tcData && tcData.length > 0) {
         const existingIds = new Set(tcData.map((t: any) => t.id));
         const kept = (currentState.transferCertificates || []).filter((t) => !existingIds.has(t.id));
@@ -940,8 +960,7 @@ class SyncEngine {
       }
 
       // 8. Study Certificates
-      onProgress?.('Fetching study certificates from Cloud...');
-      const { data: studyData, error: stcErr } = await client.from('study_certificates').select('*');
+      const { data: studyData, error: stcErr } = studyRes;
       if (!stcErr && studyData && studyData.length > 0) {
         const existingIds = new Set(studyData.map((s: any) => s.id));
         const kept = (currentState.studyCertificates || []).filter((s) => !existingIds.has(s.id));
@@ -950,7 +969,7 @@ class SyncEngine {
       }
 
       // 9. Calendar Events
-      const { data: calData, error: calErr } = await client.from('academic_calendar_events').select('*');
+      const { data: calData, error: calErr } = calRes;
       if (!calErr && calData && calData.length > 0) {
         const existingIds = new Set(calData.map((c: any) => c.id));
         const kept = (currentState.calendarEvents || []).filter((c) => !existingIds.has(c.id));
@@ -959,7 +978,7 @@ class SyncEngine {
       }
 
       // 10. Student Audit Logs
-      const { data: logData, error: logErr } = await client.from('student_audit_logs').select('*');
+      const { data: logData, error: logErr } = logRes;
       if (!logErr && logData && logData.length > 0) {
         const existingIds = new Set(logData.map((l: any) => l.id));
         const kept = (currentState.studentAuditLogs || []).filter((l) => !existingIds.has(l.id));
@@ -968,7 +987,7 @@ class SyncEngine {
       }
 
       // 11. Achievements
-      const { data: achData, error: achErr } = await client.from('school_achievements').select('*');
+      const { data: achData, error: achErr } = achRes;
       if (!achErr && achData && achData.length > 0) {
         const existingIds = new Set(achData.map((a: any) => a.id));
         const kept = (currentState.achievements || []).filter((a) => !existingIds.has(a.id));
