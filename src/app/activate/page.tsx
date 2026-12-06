@@ -58,25 +58,28 @@ function TeacherActivationContent() {
 
     try {
       const state = await erpLocalDB.loadState();
-      let targetUser = state.users.find(
-        (u) =>
-          (u.activation_token && u.activation_token.toLowerCase() === clean.toLowerCase()) ||
-          (u.email && u.email.toLowerCase() === clean.toLowerCase()) ||
-          u.id === clean ||
-          u.phone === clean
-      );
+      const nonAdminUsers = state.users.filter((u) => u.role !== 'PLATFORM_ADMIN');
+      let targetUser =
+        nonAdminUsers.find((u) => u.activation_token && u.activation_token.toLowerCase() === clean.toLowerCase()) ||
+        nonAdminUsers.find((u) => u.id === clean) ||
+        nonAdminUsers.find((u) => u.email && u.email.toLowerCase() === clean.toLowerCase() && Boolean(u.activation_token)) ||
+        nonAdminUsers.find((u) => (u.email && u.email.toLowerCase() === clean.toLowerCase()) || u.phone === clean);
 
       // Cloud lookup fallback
       if (!targetUser && isSupabaseConfigured()) {
         const client = getSupabaseClient();
-        const { data } = await client
+        const { data: rows } = await client
           .from('users')
           .select('*')
-          .or(`activation_token.eq.${clean},email.ilike.${clean},id.eq.${clean},phone.eq.${clean}`)
-          .limit(1)
-          .maybeSingle();
-        if (data) {
-          targetUser = data as User;
+          .or(`activation_token.eq.${clean},email.ilike.${clean},id.eq.${clean},phone.eq.${clean}`);
+        const cloudNonAdmin = (rows || []).filter((u: any) => u.role !== 'PLATFORM_ADMIN');
+        if (cloudNonAdmin.length > 0) {
+          targetUser = (
+            cloudNonAdmin.find((u: any) => u.activation_token && u.activation_token.toLowerCase() === clean.toLowerCase()) ||
+            cloudNonAdmin.find((u: any) => u.id === clean) ||
+            cloudNonAdmin.find((u: any) => Boolean(u.activation_token)) ||
+            cloudNonAdmin[0]
+          ) as User;
         }
       }
 
@@ -208,23 +211,19 @@ function TeacherActivationContent() {
     try {
       const email = teacher.email || `${teacher.name.toLowerCase().replace(/\s+/g, '.')}@ghs.gov.in`;
 
-      let authConnected = false;
       const res = await signUpWithSupabase(email, password, {
         name: teacher.name,
         role: teacher.role || 'FACULTY',
         school_id: teacher.school_id,
         phone: teacher.phone,
         designation: teacher.designation || 'Teacher',
+        existingUserId: teacher.id,
       });
 
-      if (res.success) {
-        authConnected = true;
-      } else {
-        // Try sign-in in case user already existed in Supabase Auth
-        const loginRes = await loginWithSupabase(email, password);
-        if (loginRes.success) {
-          authConnected = true;
-        }
+      if (!res.success) {
+        setErrorMsg(res.error || 'Could not activate account in authentication service. Please check your credentials or contact your Headmaster.');
+        setSubmitting(false);
+        return;
       }
 
       // 2. Mark activation token as consumed in local state
@@ -254,13 +253,15 @@ function TeacherActivationContent() {
             email: email,
             designation: teacher.designation || 'Teacher',
             status: 'ACTIVE',
+            activation_token: null,
+            token_expiry: null,
             updated_at: new Date().toISOString(),
           });
         } catch {}
       }
 
       // 4. Log the teacher in immediately
-      switchRole('FACULTY', teacher.school_id, teacher.id);
+      switchRole(teacher.role || 'FACULTY', teacher.school_id, teacher.id);
 
       setSuccessMsg('Account successfully activated! Logging in to your CCE dashboard...');
       setTimeout(() => {

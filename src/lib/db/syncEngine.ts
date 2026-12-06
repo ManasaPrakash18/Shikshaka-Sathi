@@ -415,6 +415,8 @@ class SyncEngine {
             u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
             u.id !== 'a0000000-0000-0000-0000-000000000001' &&
             u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+            u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
+            u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
             (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
         );
         onProgress?.(`Uploading ${usersToSync.length} users/faculty...`);
@@ -864,6 +866,8 @@ class SyncEngine {
             u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
             u.id !== 'a0000000-0000-0000-0000-000000000001' &&
             u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+            u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
+            u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
             (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
         );
         const existingIds = new Set(usersData.map((u: any) => u.id));

@@ -255,6 +255,8 @@ class ERPLocalDB {
             '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f',
             'a0000000-0000-0000-0000-000000000001',
             '4e4a6134-8cb7-4db0-bd7e-b92835698507',
+            '7b813a38-2c05-44bd-9de9-d5d39cab168c',
+            'a320a97f-7358-4a87-93f9-1b3b3e274f33',
           ]);
           const filteredUsers = idbState.users.filter(
             (u) =>

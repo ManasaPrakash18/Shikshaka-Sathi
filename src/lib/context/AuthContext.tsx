@@ -26,6 +26,7 @@ interface SignUpMetadata {
   designation?: string;
   designation_kannada?: string;
   isPendingSchool?: boolean;
+  existingUserId?: string;
 }
 
 interface AuthContextType {
@@ -53,6 +54,11 @@ export function isAuthorizedPlatformAdmin(user?: Partial<User> | null): boolean 
     user?.role === 'PLATFORM_ADMIN' &&
     Boolean(user?.email && user.email.toLowerCase() === AUTHORIZED_PLATFORM_ADMIN_EMAIL)
   );
+}
+
+export function getFacultyAuthEmail(userId: string): string {
+  const sanitized = userId.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  return `faculty_${sanitized}@school.internal`;
 }
 
 export function calculateCurrentAcademicYear(date: Date = new Date()): string {
@@ -88,6 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const meta = authUser.user_metadata || {};
     const state = await erpLocalDB.loadState();
     const authEmailLower = authUser.email?.toLowerCase();
+    const metaUserId = typeof meta.user_id === 'string' ? meta.user_id : undefined;
+    const isScopedFacultyAuth = Boolean(authEmailLower && authEmailLower.startsWith('faculty_') && authEmailLower.endsWith('@school.internal'));
     const storedActiveUserId =
       typeof window !== 'undefined'
         ? sessionStorage.getItem('erp_active_user') || localStorage.getItem('erp_active_user')
@@ -99,15 +107,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cloudRole: UserRole | undefined;
     let cloudSchoolId: string | undefined;
     let cloudUser: any = null;
-    if (!explicitUser && isSupabaseConfigured() && authUser.email) {
+    if (!explicitUser && isSupabaseConfigured() && (authUser.email || metaUserId)) {
       try {
         const client = getSupabaseClient();
-        const { data: rawDbUsers } = await client.from('users').select('*').ilike('email', authUser.email);
+        let rawDbUsers: any[] | null = null;
+        if (metaUserId) {
+          const { data } = await client.from('users').select('*').eq('id', metaUserId);
+          rawDbUsers = data;
+        }
+        if ((!rawDbUsers || rawDbUsers.length === 0) && authUser.email && !isScopedFacultyAuth) {
+          const { data } = await client.from('users').select('*').ilike('email', authUser.email);
+          rawDbUsers = data;
+        }
         const dbUsers = (rawDbUsers || []).filter(
           (u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
         );
         if (dbUsers.length > 0) {
           cloudUser =
+            (metaUserId && dbUsers.find((u: any) => u.id === metaUserId)) ||
             (storedActiveUserId && dbUsers.find((u: any) => u.id === storedActiveUserId)) ||
             dbUsers.find((u: any) => u.id === authUser.id) ||
             dbUsers.find((u: any) => isAuthorizedPlatformAdmin(u)) ||
@@ -124,8 +141,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
 
     if (!userRecord) {
-      // Prioritize exact user ID match (or stored session user), then authorized PLATFORM_ADMIN, then email match
+      // Prioritize scoped user ID, exact auth ID, stored session user, authorized PLATFORM_ADMIN, then email match
       userRecord =
+        (metaUserId ? activeStateUsers.find((u) => u.id === metaUserId) : undefined) ||
+        (isScopedFacultyAuth
+          ? activeStateUsers.find((u) => getFacultyAuthEmail(u.id) === authEmailLower)
+          : undefined) ||
         (storedActiveUserId
           ? activeStateUsers.find(
               (u) => u.id === storedActiveUserId && (!authEmailLower || u.email?.toLowerCase() === authEmailLower)
@@ -135,14 +156,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         activeStateUsers.find(
           (u) => isAuthorizedPlatformAdmin(u) && authEmailLower && u.email?.toLowerCase() === authEmailLower
         ) ||
-        activeStateUsers.find((u) => authEmailLower && u.email?.toLowerCase() === authEmailLower);
+        (!isScopedFacultyAuth
+          ? activeStateUsers.find((u) => authEmailLower && u.email?.toLowerCase() === authEmailLower)
+          : undefined);
     }
 
-    // Revoke any legacy/unauthorized Platform Admin account session immediately
+    // Revoke any legacy/unauthorized Platform Admin or legacy-email session immediately
     if (
       authEmailLower === 'admin@karnataka.gov.in' ||
-      (userRecord?.role === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdmin(userRecord)) ||
-      (!userRecord && !cloudUser && authEmailLower === 'hbprakash111@gmail.com')
+      authEmailLower === 'hbprakash111@gmail.com' ||
+      (userRecord?.role === 'PLATFORM_ADMIN' && !isAuthorizedPlatformAdmin(userRecord))
     ) {
       await signOutUser();
       setIsSupabaseAuthActive(false);
@@ -411,6 +434,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       let cleanEmail = cleanInput;
       let matchingUser: User | undefined;
+      let candidateEmailUsers: User[] = [];
 
       // If logging in via 11-digit UDISE (Headmaster / School Admin only)
       if (isUdise) {
@@ -474,15 +498,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
         }
 
-        // Find matching user locally or in cloud by email (only authorized email may hold PLATFORM_ADMIN)
-        const eligibleLocalUsers = state.users.filter(
-          (u) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
-        );
-        matchingUser =
-          eligibleLocalUsers.find(
-            (u) => isAuthorizedPlatformAdmin(u) && u.email && u.email.toLowerCase() === lowerEmail
-          ) ||
-          eligibleLocalUsers.find((u) => u.email && u.email.toLowerCase() === lowerEmail);
+        // Gather all matching users locally & from cloud (only authorized email may hold PLATFORM_ADMIN)
+        const userMap = new Map<string, User>();
+        state.users
+          .filter(
+            (u) =>
+              (u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)) &&
+              u.email &&
+              u.email.toLowerCase() === lowerEmail
+          )
+          .forEach((u) => userMap.set(u.id, u));
 
         if (isSupabaseConfigured()) {
           try {
@@ -491,27 +516,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               .from('users')
               .select('*')
               .ilike('email', cleanEmail);
-            const dbUsers = (rawDbUsers || []).filter(
-              (u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u)
-            );
-            if (dbUsers.length > 0) {
-              const cloudBest = (
-                dbUsers.find((u: any) => isAuthorizedPlatformAdmin(u)) || dbUsers[0]
-              ) as User;
-              if (!matchingUser || isAuthorizedPlatformAdmin(cloudBest)) {
-                matchingUser = cloudBest;
-                if (!state.users.some((u) => u.id === cloudBest.id)) {
-                  state.users.push(cloudBest);
-                  await erpLocalDB.persistState(state);
+            (rawDbUsers || [])
+              .filter((u: any) => u.role !== 'PLATFORM_ADMIN' || isAuthorizedPlatformAdmin(u))
+              .forEach((u: any) => {
+                userMap.set(u.id, u as User);
+                if (!state.users.some((existing) => existing.id === u.id)) {
+                  state.users.push(u as User);
                 }
-              }
-            }
+              });
+            await erpLocalDB.persistState(state);
           } catch {}
         }
+
+        candidateEmailUsers = Array.from(userMap.values()).sort(
+          (a, b) =>
+            new Date(b.updated_at || b.created_at || 0).getTime() -
+            new Date(a.updated_at || a.created_at || 0).getTime()
+        );
+
+        matchingUser =
+          candidateEmailUsers.find((u) => isAuthorizedPlatformAdmin(u)) ||
+          candidateEmailUsers.find((u) => u.status === 'ACTIVE') ||
+          candidateEmailUsers[0];
       }
 
-      // Check if user's school is PENDING_APPROVAL or REVOKED
-      if (matchingUser?.school_id) {
+      // Check if user's school is PENDING_APPROVAL or REVOKED (when single user or UDISE)
+      if (matchingUser?.school_id && (isUdise || candidateEmailUsers.length <= 1)) {
         let sch = state.schools.find((s) => s.id === matchingUser.school_id);
         if (!sch && isSupabaseConfigured()) {
           try {
@@ -547,6 +577,67 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // 1. When Supabase is configured, enforce Supabase Auth authentication
       if (isSupabaseConfigured()) {
+        // Step A: For non-admin email logins, try per-account scoped faculty auth first
+        // (supports repeating emails across schools & prevents legacy admin password reuse)
+        if (!isUdise && !isAuthorizedPlatformAdmin(matchingUser) && cleanEmail.toLowerCase() !== AUTHORIZED_PLATFORM_ADMIN_EMAIL) {
+          const activeCandidates = candidateEmailUsers.filter(
+            (u) => u.role !== 'PLATFORM_ADMIN' && u.status !== 'REVOKED'
+          );
+
+          for (const candidate of activeCandidates) {
+            const scopedEmail = getFacultyAuthEmail(candidate.id);
+            const { data: scopedData, error: scopedErr } = await signInWithEmail(scopedEmail, pass);
+            if (!scopedErr && scopedData?.session) {
+              if (candidate.school_id) {
+                const freshState = await erpLocalDB.loadState();
+                let sch = freshState.schools.find((s) => s.id === candidate.school_id);
+                if (!sch) {
+                  try {
+                    const client = getSupabaseClient();
+                    const { data: dbSch } = await client.from('schools').select('*').eq('id', candidate.school_id).maybeSingle();
+                    if (dbSch) sch = dbSch as School;
+                  } catch {}
+                }
+                if (sch?.status === 'REVOKED') {
+                  await signOutUser();
+                  return {
+                    success: false,
+                    error: 'Access for this school and its faculty has been revoked by the Platform Admin.',
+                  };
+                }
+                if (sch?.status === 'PENDING_APPROVAL') {
+                  await signOutUser();
+                  return {
+                    success: false,
+                    error: 'Your school registration is pending approval by the Platform Admin. Please check back once verified.',
+                  };
+                }
+              }
+
+              await syncSupabaseSession(scopedData.session, candidate);
+              return { success: true, role: candidate.role };
+            }
+          }
+
+          // Block legacy admin email from falling back to global auth.users password
+          if (cleanEmail.toLowerCase() === 'hbprakash111@gmail.com') {
+            return {
+              success: false,
+              error:
+                'Invalid faculty credentials, or this teacher account has not yet set its own password via the Headmaster activation link.',
+            };
+          }
+
+          // If all matching faculty accounts still have unconsumed activation tokens, require activation first
+          if (activeCandidates.length > 0 && activeCandidates.every((u) => Boolean(u.activation_token))) {
+            return {
+              success: false,
+              error:
+                'Your faculty account is not yet activated. Please open the activation link shared by your Headmaster to set your password.',
+            };
+          }
+        }
+
         const { data, error } = await signInWithEmail(cleanEmail, pass);
         if (error || !data?.session) {
           // If GoTrue encounters a server/schema error (e.g. 500 "Database error querying schema"),
@@ -697,12 +788,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ): Promise<{ success: boolean; error?: string; pendingApproval?: boolean }> => {
     try {
       const cleanEmail = email.trim();
-      let authUserId = `user_${Date.now()}`;
+      const isFacultyActivation = Boolean(metadata.existingUserId && metadata.role !== 'PLATFORM_ADMIN');
+      let authUserId = metadata.existingUserId || `user_${Date.now()}`;
+      const authIdentifier = isFacultyActivation ? getFacultyAuthEmail(authUserId) : cleanEmail;
       const userStatus = metadata.isPendingSchool ? 'PENDING' : 'ACTIVE';
 
       // 1. Attempt Supabase GoTrue Auth registration if enabled
-      try {
-        const { data } = await signUpWithEmail(cleanEmail, pass, {
+      if (isSupabaseConfigured()) {
+        const { data, error } = await signUpWithEmail(authIdentifier, pass, {
           name: metadata.name.trim(),
           name_kannada: metadata.name_kannada?.trim(),
           role: metadata.role,
@@ -710,19 +803,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           phone: metadata.phone?.trim(),
           designation: metadata.designation,
           designation_kannada: metadata.designation_kannada?.trim(),
+          user_id: authUserId,
+          display_email: cleanEmail,
         });
-        if (data?.user?.id) {
+
+        if (error) {
+          // If scoped faculty auth already existed, verify if password matches it
+          if (isFacultyActivation) {
+            const { data: loginData, error: loginErr } = await signInWithEmail(authIdentifier, pass);
+            if (loginErr || !loginData?.session) {
+              return {
+                success: false,
+                error:
+                  error.message?.toLowerCase().includes('already')
+                    ? 'This faculty invitation has already been activated. Please sign in with your password or request a new faculty invite.'
+                    : error.message || 'Could not register faculty credentials.',
+              };
+            }
+          } else if (!metadata.isPendingSchool) {
+            return { success: false, error: error.message || 'Registration failed' };
+          }
+        } else if (!isFacultyActivation && data?.user?.id) {
           authUserId = data.user.id;
         }
-        if (data?.session && !metadata.isPendingSchool) {
-          await syncSupabaseSession(data.session);
-        }
-      } catch {
-        // Fallback if Supabase project has email signups toggled off in dashboard
-      }
 
-      // 2. Persist to Supabase public.users table directly
-      if (isSupabaseConfigured()) {
+        // Persist user row in Supabase public.users before session sync
         try {
           const client = getSupabaseClient();
           await client.from('users').upsert({
@@ -736,40 +841,76 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             designation: metadata.designation || 'Headmaster',
             designation_kannada: metadata.designation_kannada?.trim() || null,
             status: userStatus,
+            activation_token: null,
+            token_expiry: null,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           });
         } catch {}
-      }
 
-      // 3. Persist to local IndexedDB state
-      const state = await erpLocalDB.loadState();
-      // For faculty, allow accounts across different schools with the same email
-      const existingIdx = state.users.findIndex((u) => 
-        u.email?.toLowerCase() === cleanEmail.toLowerCase() && 
-        (metadata.role === 'PLATFORM_ADMIN' || u.school_id === metadata.school_id)
-      );
-      const newUserObj: User = {
-        id: authUserId,
-        school_id: metadata.school_id || 'school-1',
-        role: metadata.role,
-        name: metadata.name.trim(),
-        name_kannada: metadata.name_kannada?.trim(),
-        phone: metadata.phone?.trim() || '9999999999',
-        email: cleanEmail,
-        designation: (metadata.designation as any) || 'Headmaster',
-        designation_kannada: metadata.designation_kannada?.trim(),
-        status: userStatus,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
+        // 2. Persist to local IndexedDB state
+        const state = await erpLocalDB.loadState();
+        const existingIdx = state.users.findIndex(
+          (u) =>
+            u.id === authUserId ||
+            (u.email?.toLowerCase() === cleanEmail.toLowerCase() &&
+              (metadata.role === 'PLATFORM_ADMIN' || u.school_id === metadata.school_id))
+        );
+        const newUserObj: User = {
+          id: authUserId,
+          school_id: metadata.school_id || 'school-1',
+          role: metadata.role,
+          name: metadata.name.trim(),
+          name_kannada: metadata.name_kannada?.trim(),
+          phone: metadata.phone?.trim() || '9999999999',
+          email: cleanEmail,
+          designation: (metadata.designation as any) || 'Headmaster',
+          designation_kannada: metadata.designation_kannada?.trim(),
+          status: userStatus,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
 
-      if (existingIdx !== -1) {
-        state.users[existingIdx] = newUserObj;
+        if (existingIdx !== -1) {
+          state.users[existingIdx] = newUserObj;
+        } else {
+          state.users.push(newUserObj);
+        }
+        await erpLocalDB.persistState(state);
+
+        if (data?.session && !metadata.isPendingSchool) {
+          await syncSupabaseSession(data.session, newUserObj);
+        }
       } else {
-        state.users.push(newUserObj);
+        // Offline fallback persistence
+        const state = await erpLocalDB.loadState();
+        const existingIdx = state.users.findIndex(
+          (u) =>
+            u.id === authUserId ||
+            (u.email?.toLowerCase() === cleanEmail.toLowerCase() &&
+              (metadata.role === 'PLATFORM_ADMIN' || u.school_id === metadata.school_id))
+        );
+        const newUserObj: User = {
+          id: authUserId,
+          school_id: metadata.school_id || 'school-1',
+          role: metadata.role,
+          name: metadata.name.trim(),
+          name_kannada: metadata.name_kannada?.trim(),
+          phone: metadata.phone?.trim() || '9999999999',
+          email: cleanEmail,
+          designation: (metadata.designation as any) || 'Headmaster',
+          designation_kannada: metadata.designation_kannada?.trim(),
+          status: userStatus,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        if (existingIdx !== -1) {
+          state.users[existingIdx] = newUserObj;
+        } else {
+          state.users.push(newUserObj);
+        }
+        await erpLocalDB.persistState(state);
       }
-      await erpLocalDB.persistState(state);
 
       if (metadata.isPendingSchool) {
         return { success: true, pendingApproval: true };
