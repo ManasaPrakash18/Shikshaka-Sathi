@@ -709,7 +709,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const adminUser: User = matchingUser || {
               id: '71416c8a-72e8-41cc-95cc-429d3011b1e0',
               role: 'PLATFORM_ADMIN',
-              name: 'Manasa C',
+              name: 'H Prakash',
+              name_kannada: 'ಎಚ್. ಪ್ರಕಾಶ್',
               email: cleanEmail,
               phone: '9999999999',
               designation: 'Headmaster',

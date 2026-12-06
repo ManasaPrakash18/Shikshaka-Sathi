@@ -313,7 +313,9 @@ class ERPLocalDB {
               needsUpdate = true;
             } else if (
               u.id === 'user-platform-admin' &&
-              idbState.users[existingIdx].email !== u.email
+              (idbState.users[existingIdx].email !== u.email ||
+                idbState.users[existingIdx].name !== u.name ||
+                idbState.users[existingIdx].name_kannada !== u.name_kannada)
             ) {
               idbState.users[existingIdx] = {
                 ...idbState.users[existingIdx],
