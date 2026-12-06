@@ -496,12 +496,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             error?.message?.toLowerCase().includes('schema cache') ||
             (error as any)?.status === 500;
 
-          if (isServerError && (matchingUser?.role === 'PLATFORM_ADMIN' || cleanEmail === 'hbprakash111@gmail.com')) {
+          if (isServerError && (matchingUser?.role === 'PLATFORM_ADMIN' || cleanEmail.toLowerCase() === 'manasac399@gmail.com')) {
             console.warn('Supabase Auth encountered GoTrue schema error. Authorizing Platform Admin via verified database record.');
             const adminUser: User = matchingUser || {
-              id: '84b54247-a8a6-4fd5-be0b-741b98081f1f',
+              id: '37d08c28-f91f-4247-b82c-1e6bbcf7f6c1',
               role: 'PLATFORM_ADMIN',
-              name: 'H B Prakash',
+              name: 'Manasa C',
               email: cleanEmail,
               phone: '9999999999',
               designation: 'Headmaster',

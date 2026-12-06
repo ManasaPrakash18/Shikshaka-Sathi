@@ -249,10 +249,22 @@ class ERPLocalDB {
             }
           });
 
-          // Merge missing users
+          // Merge missing users and update default platform admin email if outdated
           defaultSeed.users.forEach((u) => {
-            if (!idbState.users.some((existing) => existing.id === u.id)) {
+            const existingIdx = idbState.users.findIndex((existing) => existing.id === u.id);
+            if (existingIdx === -1) {
               idbState.users.push(u);
+              needsUpdate = true;
+            } else if (
+              u.id === 'user-platform-admin' &&
+              idbState.users[existingIdx].email !== u.email
+            ) {
+              idbState.users[existingIdx] = {
+                ...idbState.users[existingIdx],
+                email: u.email,
+                role: 'PLATFORM_ADMIN',
+                school_id: undefined,
+              };
               needsUpdate = true;
             }
           });

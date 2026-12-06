@@ -121,7 +121,7 @@ export const TEST_USERS: User[] = [
     name: 'H B Prakash',
     name_kannada: 'ಎಚ್ ಬಿ ಪ್ರಕಾಶ್ (ನಿರ್ವಾಹಕರು)',
     phone: '9900011122',
-    email: 'hbprakash111@gmail.com',
+    email: 'manasac399@gmail.com',
     designation: 'Headmaster',
     status: 'ACTIVE',
     created_at: '2023-01-01T00:00:00Z',

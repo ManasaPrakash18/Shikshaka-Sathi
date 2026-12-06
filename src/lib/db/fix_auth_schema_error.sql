@@ -33,12 +33,12 @@ WHERE email_confirmed_at IS NULL;
 INSERT INTO public.users (
     id, school_id, role, name, phone, email, designation, status, created_at, updated_at
 ) VALUES (
-    '84b54247-a8a6-4fd5-be0b-741b98081f1f',
+    '37d08c28-f91f-4247-b82c-1e6bbcf7f6c1',
     NULL,
     'PLATFORM_ADMIN',
-    'H B Prakash',
+    'Manasa C',
     '9999999999',
-    'hbprakash111@gmail.com',
+    'manasac399@gmail.com',
     'Staff',
     'ACTIVE',
     NOW(),
@@ -46,6 +46,6 @@ INSERT INTO public.users (
 )
 ON CONFLICT (id) DO UPDATE SET
     role = 'PLATFORM_ADMIN',
-    email = 'hbprakash111@gmail.com',
+    email = 'manasac399@gmail.com',
     school_id = NULL,
     updated_at = NOW();

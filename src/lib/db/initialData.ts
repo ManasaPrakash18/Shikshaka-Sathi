@@ -111,7 +111,7 @@ export const INITIAL_USERS: User[] = [
     name: 'Admin',
     name_kannada: 'ನಿರ್ವಾಹಕರು',
     phone: '9900011122',
-    email: 'hbprakash111@gmail.com',
+    email: 'manasac399@gmail.com',
     status: 'ACTIVE',
     created_at: '2023-01-01T00:00:00Z',
     updated_at: '2023-01-01T00:00:00Z',
