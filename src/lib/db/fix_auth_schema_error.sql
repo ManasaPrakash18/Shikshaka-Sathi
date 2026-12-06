@@ -33,7 +33,7 @@ WHERE email_confirmed_at IS NULL;
 INSERT INTO public.users (
     id, school_id, role, name, phone, email, designation, status, created_at, updated_at
 ) VALUES (
-    '37d08c28-f91f-4247-b82c-1e6bbcf7f6c1',
+    '71416c8a-72e8-41cc-95cc-429d3011b1e0',
     NULL,
     'PLATFORM_ADMIN',
     'Manasa C',

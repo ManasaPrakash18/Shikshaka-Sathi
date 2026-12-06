@@ -499,7 +499,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (isServerError && (matchingUser?.role === 'PLATFORM_ADMIN' || cleanEmail.toLowerCase() === 'manasac399@gmail.com')) {
             console.warn('Supabase Auth encountered GoTrue schema error. Authorizing Platform Admin via verified database record.');
             const adminUser: User = matchingUser || {
-              id: '37d08c28-f91f-4247-b82c-1e6bbcf7f6c1',
+              id: '71416c8a-72e8-41cc-95cc-429d3011b1e0',
               role: 'PLATFORM_ADMIN',
               name: 'Manasa C',
               email: cleanEmail,
