@@ -118,8 +118,8 @@ export const TEST_USERS: User[] = [
   {
     id: 'user-platform-admin',
     role: 'PLATFORM_ADMIN',
-    name: 'H B Prakash',
-    name_kannada: 'ಎಚ್ ಬಿ ಪ್ರಕಾಶ್ (ನಿರ್ವಾಹಕರು)',
+    name: 'Manasa C',
+    name_kannada: 'ಮಾನಸ ಸಿ (ನಿರ್ವಾಹಕರು)',
     phone: '9900011122',
     email: 'manasac399@gmail.com',
     designation: 'Headmaster',

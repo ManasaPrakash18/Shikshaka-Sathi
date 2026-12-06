@@ -409,14 +409,17 @@ class SyncEngine {
 
       // 2. Users (Faculty & Staff)
       if (state.users && state.users.length > 0) {
-        onProgress?.(`Uploading ${state.users.length} users/faculty...`);
+        const usersToSync = state.users.filter(
+          (u) => u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' && u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f'
+        );
+        onProgress?.(`Uploading ${usersToSync.length} users/faculty...`);
         const { error } = await client.from('users').upsert(
-          state.users.map((u) => formatForSupabase('users', u))
+          usersToSync.map((u) => formatForSupabase('users', u))
         );
         if (error) {
           syncErrors.push(`users: ${error.message}`);
         } else {
-          counts.users = state.users.length;
+          counts.users = usersToSync.length;
         }
       }
 

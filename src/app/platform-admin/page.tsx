@@ -169,7 +169,7 @@ export default function PlatformAdminPage() {
   };
 
   const handleApprove = async (schoolId: string) => {
-    await approveSchool(schoolId, 'Platform Admin (H Prakash)');
+    await approveSchool(schoolId, 'Platform Admin');
     alert('School access APPROVED! School Admin can now log in.');
   };
 

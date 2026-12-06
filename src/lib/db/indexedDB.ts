@@ -249,6 +249,17 @@ class ERPLocalDB {
             }
           });
 
+          // Remove stale/superseded admin rows so browsers don't re-upload old emails to Supabase
+          const staleAdminIds = new Set([
+            '84b54247-a8a6-4fd5-be0b-741b98081f1f',
+            '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f',
+          ]);
+          const filteredUsers = idbState.users.filter((u) => !staleAdminIds.has(u.id));
+          if (filteredUsers.length !== idbState.users.length) {
+            idbState.users = filteredUsers;
+            needsUpdate = true;
+          }
+
           // Merge missing users and update default platform admin email if outdated
           defaultSeed.users.forEach((u) => {
             const existingIdx = idbState.users.findIndex((existing) => existing.id === u.id);
@@ -261,6 +272,8 @@ class ERPLocalDB {
             ) {
               idbState.users[existingIdx] = {
                 ...idbState.users[existingIdx],
+                name: u.name,
+                name_kannada: u.name_kannada,
                 email: u.email,
                 role: 'PLATFORM_ADMIN',
                 school_id: undefined,
