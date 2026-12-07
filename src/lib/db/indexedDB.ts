@@ -75,6 +75,30 @@ export interface ERPStorageState {
 }
 
 const LOCAL_STORAGE_KEY = 'karnataka_cce_erp_store_v2';
+const DELETED_IDS_STORAGE_KEY = 'karnataka_cce_erp_deleted_ids_v1';
+
+export function getDeletedRecordIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_IDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function markRecordDeleted(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const ids = getDeletedRecordIds();
+    ids.add(id);
+    localStorage.setItem(DELETED_IDS_STORAGE_KEY, JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function getInitialState(): ERPStorageState {
   // Combine official Karnataka schools & users with full test suite data
@@ -268,11 +292,12 @@ class ERPLocalDB {
         if (idbState) {
           // Merge newly available seed data (such as new students, schools, TCs) if missing
           const defaultSeed = getInitialState();
+          const deletedIds = getDeletedRecordIds();
           let needsUpdate = false;
 
           // Merge missing schools
           defaultSeed.schools.forEach((s) => {
-            if (!idbState.schools.some((existing) => existing.id === s.id)) {
+            if (!deletedIds.has(s.id) && !idbState.schools.some((existing) => existing.id === s.id)) {
               idbState.schools.push(s);
               needsUpdate = true;
             }
@@ -280,7 +305,7 @@ class ERPLocalDB {
 
           // Merge missing students
           defaultSeed.students.forEach((st) => {
-            if (!idbState.students.some((existing) => existing.id === st.id)) {
+            if (!deletedIds.has(st.id) && !idbState.students.some((existing) => existing.id === st.id)) {
               idbState.students.push(st);
               needsUpdate = true;
             }
@@ -298,6 +323,7 @@ class ERPLocalDB {
           const filteredUsers = idbState.users.filter(
             (u) =>
               !staleAdminIds.has(u.id) &&
+              !deletedIds.has(u.id) &&
               (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
           );
           if (filteredUsers.length !== idbState.users.length) {
@@ -307,6 +333,7 @@ class ERPLocalDB {
 
           // Merge missing users and update default platform admin email if outdated
           defaultSeed.users.forEach((u) => {
+            if (deletedIds.has(u.id)) return;
             const existingIdx = idbState.users.findIndex((existing) => existing.id === u.id);
             if (existingIdx === -1) {
               idbState.users.push(u);
@@ -331,7 +358,11 @@ class ERPLocalDB {
 
           // Merge missing faculty assignments
           defaultSeed.facultyAssignments.forEach((fa) => {
-            if (!idbState.facultyAssignments.some((existing) => existing.id === fa.id)) {
+            if (
+              !deletedIds.has(fa.id) &&
+              !deletedIds.has(fa.faculty_id) &&
+              !idbState.facultyAssignments.some((existing) => existing.id === fa.id)
+            ) {
               idbState.facultyAssignments.push(fa);
               needsUpdate = true;
             }
@@ -442,6 +473,11 @@ class ERPLocalDB {
   }
 
   public async clearAll(): Promise<void> {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(DELETED_IDS_STORAGE_KEY);
+      } catch {}
+    }
     this.state = getInitialState();
     await this.persistState(this.state);
   }

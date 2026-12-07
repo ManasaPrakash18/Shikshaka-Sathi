@@ -316,6 +316,10 @@ export interface FormerStudent {
     reason: string;
     approver: string;
     approved_at: string;
+    order_no?: string;
+    order_date?: string;
+    ordered_by?: string;
+    changed_by?: string;
   }[];
 }
 

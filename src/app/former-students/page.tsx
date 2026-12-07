@@ -181,6 +181,10 @@ export default function FormerStudentsPage() {
     academic_year: '2026-27',
     reason: '',
     editReason: '',
+    order_no: '',
+    order_date: '',
+    ordered_by: '',
+    changed_by: '',
   });
 
   const formerStudents = state.formerStudents.filter((f) => f.school_id === currentSchool?.id);
@@ -203,6 +207,10 @@ export default function FormerStudentsPage() {
       academic_year: fs.academic_year || '2026-27',
       reason: fs.reason || '',
       editReason: '',
+      order_no: '',
+      order_date: new Date().toISOString().split('T')[0],
+      ordered_by: '',
+      changed_by: currentUser?.name || '',
     });
     setEditModalOpen(true);
   };
@@ -216,8 +224,26 @@ export default function FormerStudentsPage() {
     e.preventDefault();
     if (!selectedFormer) return;
 
+    if (
+      !editForm.order_no.trim() ||
+      !editForm.order_date.trim() ||
+      !editForm.ordered_by.trim() ||
+      !editForm.changed_by.trim()
+    ) {
+      alert(
+        language === 'kn'
+          ? 'ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿ ದಾಖಲೆ ತಿದ್ದುಪಡಿಗೆ ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು ಮತ್ತು ವಿವರ ಬದಲಾಯಿಸಿದವರ ಹೆಸರು ಕಡ್ಡಾಯವಾಗಿದೆ.'
+          : 'Order No, Order Date, Who Ordered, and Who Changed Details are compulsory fields when editing former students.'
+      );
+      return;
+    }
+
     if (!editForm.editReason.trim()) {
-      alert('Mandatory Edit Reason is required for audit compliance.');
+      alert(
+        language === 'kn'
+          ? 'ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿ ದಾಖಲೆ ತಿದ್ದುಪಡಿಗೆ ಕಡ್ಡಾಯ ಕಾರಣವನ್ನು ನಮೂದಿಸಬೇಕು.'
+          : 'Mandatory Edit Reason is required for audit compliance.'
+      );
       return;
     }
 
@@ -235,7 +261,13 @@ export default function FormerStudentsPage() {
           reason: editForm.reason.trim(),
         },
         editForm.editReason.trim(),
-        currentUser?.name || 'School Admin'
+        editForm.changed_by.trim() || currentUser?.name || 'School Admin',
+        {
+          order_no: editForm.order_no.trim(),
+          order_date: editForm.order_date.trim(),
+          ordered_by: editForm.ordered_by.trim(),
+          changed_by: editForm.changed_by.trim(),
+        }
       );
 
       setEditModalOpen(false);
@@ -554,23 +586,87 @@ export default function FormerStudentsPage() {
                 />
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 space-y-1.5">
-                <label className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 space-y-3">
+                <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                   <ShieldAlert className="w-4 h-4 text-amber-600" />
-                  {language === 'kn' ? 'ಕಡ್ಡಾಯ ಆಡಳಿತಾತ್ಮಕ ತಿದ್ದುಪಡಿ ಕಾರಣ *' : 'Mandatory Administrative Edit Reason *'}
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder={
-                    language === 'kn'
-                      ? 'ಈ ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿಯ ದಾಖಲೆ ತಿದ್ದುಪಡಿಗೆ ಸೂಕ್ತ ಆಡಳಿತಾತ್ಮಕ ಕಾರಣವನ್ನು ನಮೂದಿಸಿ (ಉದಾ: ಮುಖ್ಯೋಪಾಧ್ಯಾಯರ ಆದೇಶದಂತೆ ಕಾಗುಣಿತ ತಿದ್ದುಪಡಿ)...'
-                      : 'Enter detailed administrative reason for updating this former student record (e.g. Spelling correction as per court order / TC number rectification by Headmaster)...'
-                  }
-                  value={editForm.editReason}
-                  onChange={(e) => setEditForm({ ...editForm, editReason: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 outline-none text-xs"
-                />
+                  <span>
+                    {language === 'kn'
+                      ? 'ಕಡ್ಡಾಯ ಆದೇಶ ಮತ್ತು ಆಡಳಿತಾತ್ಮಕ ತಿದ್ದುಪಡಿ ವಿವರಗಳು *'
+                      : 'Compulsory Order & Administrative Audit Details *'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      {language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ (Order No) *' : 'Order No *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.order_no}
+                      onChange={(e) => setEditForm({ ...editForm, order_no: e.target.value })}
+                      placeholder="e.g., ORD/2026/045 or BEO/CR-12"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 font-mono text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      {language === 'kn' ? 'ಆದೇಶ ದಿನಾಂಕ (Order Date) *' : 'Order Date *'}
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={editForm.order_date}
+                      onChange={(e) => setEditForm({ ...editForm, order_date: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 font-mono text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      {language === 'kn' ? 'ಆದೇಶ ನೀಡಿದವರು (Who Ordered) *' : 'Who Ordered *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.ordered_by}
+                      onChange={(e) => setEditForm({ ...editForm, ordered_by: e.target.value })}
+                      placeholder="e.g., Block Education Officer (BEO) / Headmaster"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      {language === 'kn' ? 'ವಿವರ ಬದಲಾಯಿಸಿದವರು (Who Changed Details) *' : 'Who Changed Details *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.changed_by}
+                      onChange={(e) => setEditForm({ ...editForm, changed_by: e.target.value })}
+                      placeholder="e.g., Headmaster / School Admin"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-xs outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-amber-900 dark:text-amber-200 block">
+                    {language === 'kn' ? 'ಕಡ್ಡಾಯ ಆಡಳಿತಾತ್ಮಕ ತಿದ್ದುಪಡಿ ಕಾರಣ *' : 'Mandatory Administrative Edit Reason *'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder={
+                      language === 'kn'
+                        ? 'ಈ ಹಳೆಯ ವಿದ್ಯಾರ್ಥಿಯ ದಾಖಲೆ ತಿದ್ದುಪಡಿಗೆ ಸೂಕ್ತ ಆಡಳಿತಾತ್ಮಕ ಕಾರಣವನ್ನು ನಮೂದಿಸಿ (ಉದಾ: ಮುಖ್ಯೋಪಾಧ್ಯಾಯರ ಆದೇಶದಂತೆ ಕಾಗುಣಿತ ತಿದ್ದುಪಡಿ)...'
+                        : 'Enter detailed administrative reason for updating this former student record (e.g. Spelling correction as per court order / TC number rectification by Headmaster)...'
+                    }
+                    value={editForm.editReason}
+                    onChange={(e) => setEditForm({ ...editForm, editReason: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 outline-none text-xs"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -657,10 +753,20 @@ export default function FormerStudentsPage() {
                           </span>
                         </div>
                       </div>
-                      <div className="pt-1 border-t border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
-                        <strong className="text-slate-800 dark:text-slate-200">{language === 'kn' ? 'ಕಾರಣ: ' : 'Reason: '}</strong>{' '}
-                        {language === 'kn' ? toKannadaText(ch.reason) : ch.reason}
-                        <span className="text-slate-400 ml-2">({language === 'kn' ? toKannadaText(ch.approver) : ch.approver})</span>
+                      <div className="pt-1 border-t border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 space-y-1">
+                        <div>
+                          <strong className="text-slate-800 dark:text-slate-200">{language === 'kn' ? 'ಕಾರಣ: ' : 'Reason: '}</strong>{' '}
+                          {language === 'kn' ? toKannadaText(ch.reason) : ch.reason}
+                          <span className="text-slate-400 ml-2">({language === 'kn' ? toKannadaText(ch.approver) : ch.approver})</span>
+                        </div>
+                        {(ch.order_no || ch.order_date || ch.ordered_by || ch.changed_by) && (
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            {ch.order_no && <span><strong>{language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ:' : 'Order No:'}</strong> {ch.order_no}</span>}
+                            {ch.order_date && <span><strong>{language === 'kn' ? 'ಆದೇಶ ದಿನಾಂಕ:' : 'Order Date:'}</strong> {ch.order_date}</span>}
+                            {ch.ordered_by && <span><strong>{language === 'kn' ? 'ಆದೇಶಿಸಿದವರು:' : 'Ordered By:'}</strong> {ch.ordered_by}</span>}
+                            {ch.changed_by && <span><strong>{language === 'kn' ? 'ಬದಲಾಯಿಸಿದವರು:' : 'Changed By:'}</strong> {ch.changed_by}</span>}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}

@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Share2,
   MessageCircle,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
@@ -25,8 +26,8 @@ import { getUserName, getSchoolName, toKannadaText } from '@/lib/utils/kannadaNa
 import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function CombinedFacultyPage() {
-  const { currentSchool, userRole } = useAuth();
-  const { state, addFacultyUser, toggleFacultyStatus } = useAppState();
+  const { currentSchool, userRole, currentUser } = useAuth();
+  const { state, addFacultyUser, toggleFacultyStatus, deleteFacultyUser } = useAppState();
   const { t, language } = useLanguage();
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -114,6 +115,17 @@ export default function CombinedFacultyPage() {
   const handleToggleStatus = async (user: User) => {
     const nextStatus = user.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE';
     await toggleFacultyStatus(user.id, nextStatus);
+  };
+
+  const handleDeleteFaculty = async (user: User) => {
+    if (userRole !== 'SCHOOL_ADMIN' || user.id === currentUser?.id) return;
+    const confirmed = window.confirm(
+      language === 'kn'
+        ? `ಬೋಧಕರು "${user.name}" (${user.designation || user.role}) ಅವರ ದಾಖಲೆ ಮತ್ತು ನಿಯೋಜನೆಗಳನ್ನು ಶಾಶ್ವತವಾಗಿ ಅಳಿಸಲು ಖಚಿತವಾಗಿ ಬಯಸುವಿರಾ?`
+        : `Are you sure you want to delete faculty member "${user.name}" (${user.designation || user.role})? This removes their account and assignments.`
+    );
+    if (!confirmed) return;
+    await deleteFacultyUser(user.id);
   };
 
   const isTokenValid = (user: User) => {
@@ -327,20 +339,32 @@ export default function CombinedFacultyPage() {
                               </button>
                             )}
 
-                            {/* Revoke / Reactivate Button */}
+                            {/* Revoke / Reactivate & Delete Buttons (Headmaster Only) */}
                             {userRole === 'SCHOOL_ADMIN' && (
-                              <button
-                                onClick={() => handleToggleStatus(fac)}
-                                className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                                  isActive
-                                    ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
-                                    : 'bg-[#2563EB]/10 hover:bg-[#2563EB]/20 text-[#2563EB] dark:text-teal-300'
-                                }`}
-                              >
-                                {isActive
-                                  ? (language === 'kn' ? 'ಹಿಂಪಡೆಯಿರಿ' : 'Revoke')
-                                  : (language === 'kn' ? 'ಮರುಸಕ್ರಿಯಗೊಳಿಸಿ' : 'Reactivate')}
-                              </button>
+                              <>
+                                <button
+                                  onClick={() => handleToggleStatus(fac)}
+                                  className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
+                                    isActive
+                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                                      : 'bg-[#2563EB]/10 hover:bg-[#2563EB]/20 text-[#2563EB] dark:text-teal-300'
+                                  }`}
+                                >
+                                  {isActive
+                                    ? (language === 'kn' ? 'ಹಿಂಪಡೆಯಿರಿ' : 'Revoke')
+                                    : (language === 'kn' ? 'ಮರುಸಕ್ರಿಯಗೊಳಿಸಿ' : 'Reactivate')}
+                                </button>
+                                {fac.id !== currentUser?.id && (
+                                  <button
+                                    onClick={() => handleDeleteFaculty(fac)}
+                                    title={language === 'kn' ? 'ಬೋಧಕರನ್ನು ಅಳಿಸಿ' : 'Delete Faculty'}
+                                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{language === 'kn' ? 'ಅಳಿಸಿ' : 'Delete'}</span>
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>

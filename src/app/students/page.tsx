@@ -24,6 +24,7 @@ import {
   Shield,
   GraduationCap,
   Printer,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
@@ -37,7 +38,7 @@ import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function StudentsPage() {
   const { currentSchool, academicYear, userRole, currentUser } = useAuth();
-  const { state, addStudent, updateStudent, importStudents, promoteStudents } = useAppState();
+  const { state, addStudent, updateStudent, deleteStudent, importStudents, promoteStudents } = useAppState();
   const { t, language } = useLanguage();
 
   // Strict role check: Platform Admin only has access to School Access Management
@@ -198,13 +199,25 @@ export default function StudentsPage() {
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
-    if (!editReason.trim()) {
-      alert(language === 'kn' ? 'ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿಗೆ ಕಡ್ಡಾಯ ಕಾರಣವನ್ನು ನಮೂದಿಸಬೇಕು.' : 'A mandatory reason is strictly required when modifying existing student records.');
-      return;
-    }
-    if (!orderNo.trim() || !orderDate.trim() || !orderedBy.trim() || !whoChanged.trim()) {
-      alert(language === 'kn' ? 'ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು ಮತ್ತು ತಿದ್ದುಪಡಿ ಮಾಡಿದವರ ಹೆಸರು ಕಡ್ಡಾಯವಾಗಿ ನಮೂದಿಸಬೇಕು.' : 'Order No, Order Date, Who Ordered, and Who Changed are strictly mandatory fields.');
-      return;
+
+    const requiresMandatoryAudit = selectedStudent.status !== 'ACTIVE';
+    if (requiresMandatoryAudit) {
+      if (!editReason.trim()) {
+        alert(
+          language === 'kn'
+            ? 'ತೇರ್ಗಡೆ ಹೊಂದಿದ ಅಥವಾ ವರ್ಗಾವಣೆಯಾದ ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿಗೆ ಕಡ್ಡಾಯ ಕಾರಣವನ್ನು ನಮೂದಿಸಬೇಕು.'
+            : 'A mandatory reason is strictly required when modifying passed out or transferred student records.'
+        );
+        return;
+      }
+      if (!orderNo.trim() || !orderDate.trim() || !orderedBy.trim() || !whoChanged.trim()) {
+        alert(
+          language === 'kn'
+            ? 'ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು ಮತ್ತು ತಿದ್ದುಪಡಿ ಮಾಡಿದವರ ಹೆಸರು ಕಡ್ಡಾಯವಾಗಿ ನಮೂದಿಸಬೇಕು.'
+            : 'Order No, Order Date, Who Ordered, and Who Changed Details are strictly mandatory fields.'
+        );
+        return;
+      }
     }
 
     if (formData.aadhaar_no && formData.aadhaar_no.trim()) {
@@ -228,30 +241,54 @@ export default function StudentsPage() {
     await updateStudent(
       selectedStudent.id,
       formData,
-      editReason,
-      whoChanged.trim() || currentUser?.name || 'School Admin',
-      {
-        order_no: orderNo.trim(),
-        order_date: orderDate.trim(),
-        ordered_by: orderedBy.trim(),
-        changed_by: whoChanged.trim(),
-      }
+      requiresMandatoryAudit ? editReason.trim() : editReason.trim() || 'Student details updated',
+      requiresMandatoryAudit
+        ? whoChanged.trim() || currentUser?.name || 'School Admin'
+        : currentUser?.name || 'School Admin',
+      requiresMandatoryAudit
+        ? {
+            order_no: orderNo.trim(),
+            order_date: orderDate.trim(),
+            ordered_by: orderedBy.trim(),
+            changed_by: whoChanged.trim(),
+          }
+        : undefined
     );
 
-    setJustEditedStudent(currentSavedStudent as Student);
     setEditModalOpen(false);
-    setCorrectionCertModalOpen(true);
+    if (requiresMandatoryAudit) {
+      setJustEditedStudent(currentSavedStudent as Student);
+      setCorrectionCertModalOpen(true);
+    }
   };
 
   const openEditModal = (student: Student) => {
     setSelectedStudent(student);
     setFormData(student);
     setEditReason('');
-    setOrderNo(`ORD/${academicYear}/${student.admission_no.replace(/[^a-zA-Z0-9]/g, '')}`);
-    setOrderDate(new Date().toISOString().split('T')[0]);
-    setOrderedBy(currentSchool?.hm_name ? `${currentSchool.hm_name} (Head Teacher)` : 'Block Education Officer (BEO)');
-    setWhoChanged(currentUser?.name || 'School Admin');
+    if (student.status !== 'ACTIVE') {
+      setOrderNo(`ORD/${academicYear}/${student.admission_no.replace(/[^a-zA-Z0-9]/g, '')}`);
+      setOrderDate(new Date().toISOString().split('T')[0]);
+      setOrderedBy(currentSchool?.hm_name ? `${currentSchool.hm_name} (Head Teacher)` : 'Block Education Officer (BEO)');
+      setWhoChanged(currentUser?.name || 'School Admin');
+    } else {
+      setOrderNo('');
+      setOrderDate('');
+      setOrderedBy('');
+      setWhoChanged('');
+    }
     setEditModalOpen(true);
+  };
+
+  const handleDeleteStudent = async (student: Student) => {
+    if (student.status !== 'ACTIVE') return;
+    const confirmed = window.confirm(
+      language === 'kn'
+        ? `ಪ್ರಸ್ತುತ ಶಾಲೆಯಲ್ಲಿ ಓದುತ್ತಿರುವ ವಿದ್ಯಾರ್ಥಿ "${student.name}" (${student.admission_no}) ಅವರ ದಾಖಲೆಯನ್ನು ಅಳಿಸಲು ಖಚಿತವಾಗಿ ಬಯಸುವಿರಾ?`
+        : `Are you sure you want to delete currently studying student "${student.name}" (${student.admission_no})?`
+    );
+    if (!confirmed) return;
+    await deleteStudent(student.id);
   };
 
   const openAuditModal = (student: Student) => {
@@ -691,11 +728,28 @@ export default function StudentsPage() {
                               </button>
                               <button
                                 onClick={() => openEditModal(s)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                title="Edit Student Information (Requires Audit Reason)"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                title={
+                                  s.status === 'ACTIVE'
+                                    ? language === 'kn'
+                                      ? 'ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿ'
+                                      : 'Edit Student Information'
+                                    : language === 'kn'
+                                    ? 'ವಿದ್ಯಾರ್ಥಿ ವಿವರ ತಿದ್ದುಪಡಿ (ಕಾರಣ ಕಡ್ಡಾಯ)'
+                                    : 'Edit Student Information (Reason Mandatory)'
+                                }
                               >
                                 <Edit2 className="w-4 h-4" />
                               </button>
+                              {s.status === 'ACTIVE' && (
+                                <button
+                                  onClick={() => handleDeleteStudent(s)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                                  title={language === 'kn' ? 'ವಿದ್ಯಾರ್ಥಿಯನ್ನು ಅಳಿಸಿ' : 'Delete Student'}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </>
                           )}
                           <button
@@ -986,8 +1040,8 @@ export default function StudentsPage() {
                 </div>
               </div>
 
-              {/* MANDATORY EDIT FIELDS & AUDIT CONTROLS */}
-              {editModalOpen && (
+              {/* MANDATORY EDIT FIELDS & AUDIT CONTROLS (ONLY FOR PASSED OUT / TRANSFERRED STUDENTS) */}
+              {editModalOpen && selectedStudent?.status !== 'ACTIVE' && (
                 <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-700 space-y-3.5">
                   <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-extrabold text-sm">
                     <AlertTriangle className="w-4 h-4 text-amber-600" />
@@ -1088,9 +1142,13 @@ export default function StudentsPage() {
                     ? language === 'kn'
                       ? 'ವಿದ್ಯಾರ್ಥಿ ಉಳಿಸಿ'
                       : 'Save Student'
+                    : selectedStudent?.status !== 'ACTIVE'
+                    ? language === 'kn'
+                      ? 'ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ ಮತ್ತು ಆಡಿಟ್ ದಾಖಲಿಸಿ'
+                      : 'Save Changes & Log Audit'
                     : language === 'kn'
-                    ? 'ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ ಮತ್ತು ಆಡಿಟ್ ದಾಖಲಿಸಿ'
-                    : 'Save Changes & Log Audit'}
+                    ? 'ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ'
+                    : 'Save Changes'}
                 </button>
               </div>
             </form>

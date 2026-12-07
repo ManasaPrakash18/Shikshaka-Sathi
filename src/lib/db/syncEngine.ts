@@ -1,5 +1,5 @@
 import { SyncOperation, SyncState } from '../types';
-import { erpLocalDB, ERPStorageState } from './indexedDB';
+import { erpLocalDB, ERPStorageState, getDeletedRecordIds } from './indexedDB';
 import { isSupabaseConfigured, getSupabaseClient } from './supabaseClient';
 
 export interface SyncEngineStatus {
@@ -374,6 +374,14 @@ class SyncEngine {
     const syncErrors: string[] = [];
 
     try {
+      const deletedIds = getDeletedRecordIds();
+      const pendingDeleteIds = new Set(
+        (state.syncQueue || [])
+          .filter((op) => op.operation_type === 'DELETE')
+          .map((op) => op.record_id)
+      );
+      const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
+
       // 1. Schools
       if (state.schools && state.schools.length > 0) {
         onProgress?.(`Uploading ${state.schools.length} schools...`);
@@ -411,6 +419,7 @@ class SyncEngine {
       if (state.users && state.users.length > 0) {
         const usersToSync = state.users.filter(
           (u) =>
+            !isDeleted(u.id) &&
             u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
             u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
             u.id !== 'a0000000-0000-0000-0000-000000000001' &&
@@ -432,8 +441,9 @@ class SyncEngine {
 
       // 3. Students
       if (state.students && state.students.length > 0) {
-        onProgress?.(`Uploading ${state.students.length} student records...`);
-        const formattedStudents = state.students.map((st) => formatForSupabase('students', st));
+        const studentsToSync = state.students.filter((st) => !isDeleted(st.id));
+        onProgress?.(`Uploading ${studentsToSync.length} student records...`);
+        const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
 
         let studentSuccess = true;
         for (let i = 0; i < formattedStudents.length; i += 50) {
@@ -861,6 +871,14 @@ class SyncEngine {
         client.from('school_achievements').select('*'),
       ]);
 
+      const deletedIds = getDeletedRecordIds();
+      const pendingDeleteIds = new Set(
+        (currentState.syncQueue || [])
+          .filter((op) => op.operation_type === 'DELETE')
+          .map((op) => op.record_id)
+      );
+      const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
+
       // 1. Schools
       const { data: schoolsData, error: sErr } = schoolsRes;
       if (!sErr && schoolsData && schoolsData.length > 0) {
@@ -887,6 +905,7 @@ class SyncEngine {
       if (!uErr && rawUsersData && rawUsersData.length > 0) {
         const usersData = rawUsersData.filter(
           (u: any) =>
+            !isDeleted(u.id) &&
             u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
             u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
             u.id !== 'a0000000-0000-0000-0000-000000000001' &&
@@ -898,6 +917,7 @@ class SyncEngine {
         const existingIds = new Set(usersData.map((u: any) => u.id));
         const kept = currentState.users.filter(
           (u) =>
+            !isDeleted(u.id) &&
             !existingIds.has(u.id) &&
             (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
         );
@@ -909,18 +929,20 @@ class SyncEngine {
       const { data: studentsData, error: stErr } = studentsRes;
       if (!stErr && studentsData && studentsData.length > 0) {
         // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
-        const normalizedStudents = studentsData.map((st: any) => ({
-          ...st,
-          medium_of_instruction: st.medium_of_instruction || st.medium || 'Kannada',
-          admission_date: st.admission_date || '2024-06-01',
-          cwsn: Boolean(st.cwsn),
-          class_number: Number(st.class_number),
-          status: st.status || 'ACTIVE',
-        }));
+        const normalizedStudents = studentsData
+          .filter((st: any) => !isDeleted(st.id))
+          .map((st: any) => ({
+            ...st,
+            medium_of_instruction: st.medium_of_instruction || st.medium || 'Kannada',
+            admission_date: st.admission_date || '2024-06-01',
+            cwsn: Boolean(st.cwsn),
+            class_number: Number(st.class_number),
+            status: st.status || 'ACTIVE',
+          }));
         const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
-        const kept = currentState.students.filter((st) => !existingIds.has(st.id));
+        const kept = currentState.students.filter((st) => !isDeleted(st.id) && !existingIds.has(st.id));
         currentState.students = [...normalizedStudents, ...kept];
-        counts.students = studentsData.length;
+        counts.students = normalizedStudents.length;
       }
 
       // 4. Assessment Records

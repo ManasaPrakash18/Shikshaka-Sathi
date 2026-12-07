@@ -19,7 +19,7 @@ import {
   StudentPromotionRecord,
   SyncState,
 } from '../types';
-import { erpLocalDB, ERPStorageState, getInitialState } from '../db/indexedDB';
+import { erpLocalDB, ERPStorageState, getInitialState, markRecordDeleted } from '../db/indexedDB';
 import { syncEngine, SyncEngineStatus } from '../db/syncEngine';
 import { isSupabaseConfigured, getSupabaseClient } from '../db/supabaseClient';
 
@@ -49,10 +49,11 @@ interface AppStateContextType {
   updateStudent: (
     id: string,
     updatedData: Partial<Student>,
-    reason: string,
-    updatedBy: string,
+    reason?: string,
+    updatedBy?: string,
     orderMeta?: { order_no?: string; order_date?: string; ordered_by?: string; changed_by?: string }
   ) => Promise<void>;
+  deleteStudent: (id: string) => Promise<void>;
   importStudents: (studentsList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[]) => Promise<number>;
   promoteStudents: (
     fromYear: string,
@@ -78,7 +79,8 @@ interface AppStateContextType {
     id: string,
     updatedData: Partial<FormerStudent>,
     reason: string,
-    updatedBy: string
+    updatedBy: string,
+    orderMeta?: { order_no: string; order_date: string; ordered_by: string; changed_by: string }
   ) => Promise<void>;
   importFormerStudents: (formerList: Omit<FormerStudent, 'id' | 'created_at' | 'updated_at'>[]) => Promise<number>;
   issueStudyCertificate: (cert: Omit<StudyCertificate, 'id' | 'created_at'>) => Promise<StudyCertificate>;
@@ -90,6 +92,7 @@ interface AppStateContextType {
   // Faculty Management
   addFacultyUser: (user: Omit<User, 'id' | 'created_at' | 'updated_at'>) => Promise<User>;
   toggleFacultyStatus: (userId: string, newStatus: 'ACTIVE' | 'REVOKED') => Promise<void>;
+  deleteFacultyUser: (userId: string) => Promise<void>;
   // Sync Controls
   triggerManualSync: () => Promise<void>;
   pullCloudData: () => Promise<{ success: boolean; message: string; counts: Record<string, number> }>;
@@ -209,12 +212,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return newStudent;
   };
 
-  // 2. UPDATE STUDENT (WITH MANDATORY AUDIT REASON)
+  // 2. UPDATE STUDENT (REASON OPTIONAL FOR ACTIVE STUDENTS, MANDATORY FOR PASSED-OUT/TRANSFERRED)
   const updateStudent = async (
     id: string,
     updatedData: Partial<Student>,
-    reason: string,
-    updatedBy: string,
+    reason = '',
+    updatedBy = 'School Admin',
     orderMeta?: { order_no?: string; order_date?: string; ordered_by?: string; changed_by?: string }
   ): Promise<void> => {
     const existing = state.students.find((s) => s.id === id);
@@ -257,11 +260,47 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     await syncEngine.enqueueOperation({
       idempotency_key: `update_student_${id}_${Date.now()}`,
       school_id: existing.school_id,
-      user_id: updatedBy,
+      user_id: updatedBy || 'school_admin',
       entity_type: 'students',
       record_id: id,
       operation_type: 'UPDATE',
       data: updatedStudent,
+    });
+  };
+
+  // 2b. DELETE CURRENTLY STUDYING STUDENT
+  const deleteStudent = async (id: string): Promise<void> => {
+    const existing = state.students.find((s) => s.id === id);
+    if (!existing) return;
+
+    markRecordDeleted(id);
+
+    await persistAndNotify((prev) => ({
+      ...prev,
+      students: prev.students.filter((s) => s.id !== id),
+      assessments: prev.assessments.filter((a) => a.student_id !== id),
+      coCurricular: prev.coCurricular.filter((c) => c.student_id !== id),
+    }));
+
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('assessment_records').delete().eq('student_id', id);
+          await supabase.from('co_curricular_grades').delete().eq('student_id', id);
+          await supabase.from('students').delete().eq('id', id);
+        } catch {}
+      }
+    }
+
+    await syncEngine.enqueueOperation({
+      idempotency_key: `delete_student_${id}_${Date.now()}`,
+      school_id: existing.school_id,
+      user_id: 'school_admin',
+      entity_type: 'students',
+      record_id: id,
+      operation_type: 'DELETE',
+      data: { id },
     });
   };
 
@@ -561,7 +600,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     id: string,
     updatedData: Partial<FormerStudent>,
     reason: string,
-    updatedBy: string
+    updatedBy: string,
+    orderMeta?: { order_no: string; order_date: string; ordered_by: string; changed_by: string }
   ): Promise<void> => {
     const existing = state.formerStudents.find((f) => f.id === id);
     if (!existing) return;
@@ -583,8 +623,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           previous_value: oldVal,
           updated_value: newVal,
           reason: reason || 'Former student record update',
-          updated_by: updatedBy || 'School Admin',
+          updated_by: orderMeta?.changed_by || updatedBy || 'School Admin',
           timestamp: new Date().toISOString(),
+          order_no: orderMeta?.order_no || '',
+          order_date: orderMeta?.order_date || '',
+          ordered_by: orderMeta?.ordered_by || '',
+          changed_by: orderMeta?.changed_by || updatedBy || 'School Admin',
         });
 
         newCorrectionHistory.push({
@@ -592,8 +636,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           old_value: oldVal,
           new_value: newVal,
           reason: reason || 'Administrative edit',
-          approver: updatedBy || 'School Admin',
+          approver: orderMeta?.ordered_by || updatedBy || 'School Admin',
           approved_at: new Date().toISOString(),
+          order_no: orderMeta?.order_no || '',
+          order_date: orderMeta?.order_date || '',
+          ordered_by: orderMeta?.ordered_by || '',
+          changed_by: orderMeta?.changed_by || updatedBy || 'School Admin',
         });
       }
     });
@@ -808,6 +856,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const deleteFacultyUser = async (userId: string): Promise<void> => {
+    const existing = state.users.find((u) => u.id === userId);
+    if (!existing) return;
+
+    markRecordDeleted(userId);
+    state.facultyAssignments
+      .filter((fa) => fa.faculty_id === userId)
+      .forEach((fa) => markRecordDeleted(fa.id));
+
+    await persistAndNotify((prev) => ({
+      ...prev,
+      users: prev.users.filter((u) => u.id !== userId),
+      facultyAssignments: prev.facultyAssignments.filter((fa) => fa.faculty_id !== userId),
+    }));
+
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('faculty_assignments').delete().eq('faculty_id', userId);
+          await supabase.from('users').delete().eq('id', userId);
+        } catch {}
+      }
+    }
+
+    await syncEngine.enqueueOperation({
+      idempotency_key: `delete_faculty_${userId}_${Date.now()}`,
+      school_id: existing.school_id || '',
+      user_id: 'school_admin',
+      entity_type: 'faculty',
+      record_id: userId,
+      operation_type: 'DELETE',
+      data: { id: userId },
+    });
+  };
+
   // 13. SYNC & BACKUP CONTROLS
   const triggerManualSync = async () => {
     await syncEngine.triggerAutoSync();
@@ -897,6 +981,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         addStudent,
         updateStudent,
+        deleteStudent,
         importStudents,
         promoteStudents,
         saveAssessmentMark,
@@ -918,6 +1003,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         reactivateSchoolAccess,
         addFacultyUser,
         toggleFacultyStatus,
+        deleteFacultyUser,
         triggerManualSync,
         pullCloudData,
         toggleOfflineSimulator,
