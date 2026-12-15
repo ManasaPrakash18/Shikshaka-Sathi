@@ -34,7 +34,7 @@ import {
   calculateGrade,
 } from '@/lib/cce/calculations';
 import { AssessmentType, GradeValue } from '@/lib/types';
-import { getStudentName, getSubjectName } from '@/lib/utils/kannadaNames';
+import { getStudentName, getSubjectName, sortStudentsAlphabetically } from '@/lib/utils/kannadaNames';
 import * as XLSX from 'xlsx';
 import { downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { printMarksEntryRegister } from '@/lib/pdf/officialPrintTemplates';
@@ -117,19 +117,25 @@ export default function MarksEntryPage() {
 
   const availableSubjects = getStandardSubjects(selectedClass);
 
-  // Active students for selected class & section
-  const activeStudents = state.students.filter(
-    (s) =>
-      s.school_id === currentSchool?.id &&
-      (s.academic_year === academicYear || !s.academic_year || s.academic_year === '2026-27' || s.academic_year === '2024-25') &&
-      s.class_number === selectedClass &&
-      s.section === selectedSection &&
-      s.status === 'ACTIVE'
+  // Active students for selected class & section (sorted alphabetically)
+  const activeStudents = sortStudentsAlphabetically(
+    state.students.filter(
+      (s) =>
+        s.school_id === currentSchool?.id &&
+        (s.academic_year === academicYear || !s.academic_year || s.academic_year === '2026-27' || s.academic_year === '2024-25') &&
+        s.class_number === selectedClass &&
+        s.section === selectedSection &&
+        s.status === 'ACTIVE'
+    ),
+    language
   );
 
-  // All active enrolled students across school
-  const schoolActiveStudents = state.students.filter(
-    (s) => s.school_id === currentSchool?.id && s.status === 'ACTIVE'
+  // All active enrolled students across school (sorted alphabetically)
+  const schoolActiveStudents = sortStudentsAlphabetically(
+    state.students.filter(
+      (s) => s.school_id === currentSchool?.id && s.status === 'ACTIVE'
+    ),
+    language
   );
 
   // Classes that currently have active enrolled students

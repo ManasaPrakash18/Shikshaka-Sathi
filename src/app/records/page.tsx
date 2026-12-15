@@ -37,6 +37,7 @@ import {
   getHMName,
   getSubjectName,
   getLocationName,
+  sortStudentsAlphabetically,
 } from '@/lib/utils/kannadaNames';
 import { calculateAnnualMarks, calculateGrade, getAnnualMaximumMarks, getStandardSubjects } from '@/lib/cce/calculations';
 import { Student, TransferCertificate } from '@/lib/types';
@@ -69,9 +70,12 @@ export default function RecordsPage() {
 
   const [activeTab, setActiveTab] = useState<'TC' | 'STUDY' | 'MARKS_CARD'>('TC');
 
-  // Selected Student
-  const activeStudents = state.students.filter(
-    (s) => s.school_id === currentSchool?.id && s.academic_year === academicYear && s.status === 'ACTIVE'
+  // Selected Student (sorted alphabetically)
+  const activeStudents = sortStudentsAlphabetically(
+    state.students.filter(
+      (s) => s.school_id === currentSchool?.id && s.academic_year === academicYear && s.status === 'ACTIVE'
+    ),
+    language
   );
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>(activeStudents[0]?.id || '');

@@ -33,7 +33,7 @@ import { Student, CategoryType } from '@/lib/types';
 import { validateAadhaar, validatePhone, formatDobDDMMYYYY, parseExcelDobDDMMYYYY } from '@/lib/utils/validators';
 import { printStudentCorrectionCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
-import { getStudentName, getFatherName, getSchoolName } from '@/lib/utils/kannadaNames';
+import { getStudentName, getFatherName, getSchoolName, sortStudentsAlphabetically } from '@/lib/utils/kannadaNames';
 import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function StudentsPage() {
@@ -126,27 +126,30 @@ export default function StudentsPage() {
 
   const [formData, setFormData] = useState(initialStudentForm);
 
-  // Filtered Students
-  const filteredStudents = state.students.filter((s) => {
-    if (s.school_id !== currentSchool?.id) return false;
-    if (s.academic_year !== academicYear) return false;
+  // Filtered Students (sorted alphabetically by displayed name)
+  const filteredStudents = sortStudentsAlphabetically(
+    state.students.filter((s) => {
+      if (s.school_id !== currentSchool?.id) return false;
+      if (s.academic_year !== academicYear) return false;
 
-    const matchesSearch =
-      s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.name_kannada && s.name_kannada.includes(searchQuery)) ||
-      s.admission_no.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.sats_no ? s.sats_no.includes(searchQuery) : false);
+      const matchesSearch =
+        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (s.name_kannada && s.name_kannada.includes(searchQuery)) ||
+        s.admission_no.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (s.sats_no ? s.sats_no.includes(searchQuery) : false);
 
-    const matchesClass = classFilter === 'ALL' || s.class_number.toString() === classFilter;
-    const matchesSection = sectionFilter === 'ALL' || s.section === sectionFilter;
-    const matchesGender = genderFilter === 'ALL' || s.gender === genderFilter;
-    const matchesCategory = categoryFilter === 'ALL' || s.category === categoryFilter;
-    const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
+      const matchesClass = classFilter === 'ALL' || s.class_number.toString() === classFilter;
+      const matchesSection = sectionFilter === 'ALL' || s.section === sectionFilter;
+      const matchesGender = genderFilter === 'ALL' || s.gender === genderFilter;
+      const matchesCategory = categoryFilter === 'ALL' || s.category === categoryFilter;
+      const matchesStatus = statusFilter === 'ALL' || s.status === statusFilter;
 
-    return (
-      matchesSearch && matchesClass && matchesSection && matchesGender && matchesCategory && matchesStatus
-    );
-  });
+      return (
+        matchesSearch && matchesClass && matchesSection && matchesGender && matchesCategory && matchesStatus
+      );
+    }),
+    language
+  );
 
   // Handle Add Student
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -1277,13 +1280,14 @@ export default function StudentsPage() {
         <StudentPromotionModal
           schoolId={currentSchool?.id || 'school-1'}
           currentYear={academicYear}
-          students={
+          students={sortStudentsAlphabetically(
             selectedStudentIds.length > 0
               ? state.students.filter((s) => selectedStudentIds.includes(s.id))
               : state.students.filter(
                   (s) => s.school_id === currentSchool?.id && s.status === 'ACTIVE'
-                )
-          }
+                ),
+            language
+          )}
           onClose={() => {
             setPromoteModalOpen(false);
           }}

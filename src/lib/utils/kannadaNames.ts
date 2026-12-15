@@ -402,3 +402,19 @@ export function getLocationName(
   }
   return place;
 }
+
+/**
+ * Returns a new array sorted alphabetically by localized student display name.
+ */
+export function sortStudentsAlphabetically<T>(
+  list: T[],
+  lang: string = 'en',
+  getName?: (item: T) => string
+): T[] {
+  const locale = lang === 'kn' ? 'kn' : 'en';
+  return [...list].sort((a, b) => {
+    const nameA = (getName ? getName(a) : getStudentName(a, lang)).trim();
+    const nameB = (getName ? getName(b) : getStudentName(b, lang)).trim();
+    return nameA.localeCompare(nameB, locale, { sensitivity: 'base', numeric: true });
+  });
+}

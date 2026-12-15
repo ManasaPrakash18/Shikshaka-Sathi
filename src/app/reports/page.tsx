@@ -34,7 +34,7 @@ interface AssessmentRowConfig {
 
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { printConsolidatedReport } from '@/lib/pdf/officialPrintTemplates';
-import { getStudentName, getSubjectName, getSchoolName, getLocationName } from '@/lib/utils/kannadaNames';
+import { getStudentName, getSubjectName, getSchoolName, getLocationName, sortStudentsAlphabetically } from '@/lib/utils/kannadaNames';
 
 export default function ConsolidatedReportsPage() {
   const { currentSchool, academicYear, userRole } = useAuth();
@@ -94,14 +94,17 @@ export default function ConsolidatedReportsPage() {
 
   const availableSubjects = getStandardSubjects(selectedClass);
 
-  // Active students in selected class and section
-  const activeStudents = state.students.filter(
-    (s) =>
-      s.school_id === currentSchool?.id &&
-      s.academic_year === academicYear &&
-      s.class_number === selectedClass &&
-      (selectedSection === 'ALL' || s.section === selectedSection) &&
-      s.status === 'ACTIVE'
+  // Active students in selected class and section (sorted alphabetically)
+  const activeStudents = sortStudentsAlphabetically(
+    state.students.filter(
+      (s) =>
+        s.school_id === currentSchool?.id &&
+        s.academic_year === academicYear &&
+        s.class_number === selectedClass &&
+        (selectedSection === 'ALL' || s.section === selectedSection) &&
+        s.status === 'ACTIVE'
+    ),
+    language
   );
 
   // Dynamic assessment rows for Annual Register

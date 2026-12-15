@@ -27,7 +27,7 @@ import { FormerStudent } from '@/lib/types';
 import { printBilingualConfirmationCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { Student } from '@/lib/types';
 import { Printer } from 'lucide-react';
-import { toKannadaText } from '@/lib/utils/kannadaNames';
+import { toKannadaText, sortStudentsAlphabetically } from '@/lib/utils/kannadaNames';
 import { downloadExcelFile } from '@/lib/pdf/documentGenerator';
 
 export default function FormerStudentsPage() {
@@ -187,7 +187,11 @@ export default function FormerStudentsPage() {
     changed_by: '',
   });
 
-  const formerStudents = state.formerStudents.filter((f) => f.school_id === currentSchool?.id);
+  const formerStudents = sortStudentsAlphabetically(
+    state.formerStudents.filter((f) => f.school_id === currentSchool?.id),
+    language,
+    (f) => (language === 'kn' ? f.student_name_kannada || f.student_name : f.student_name)
+  );
 
   const filtered = formerStudents.filter(
     (f) =>
