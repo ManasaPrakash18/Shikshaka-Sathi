@@ -30,7 +30,7 @@ import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { Student, CategoryType } from '@/lib/types';
-import { validateAadhaar, validatePhone } from '@/lib/utils/validators';
+import { validateAadhaar, validatePhone, formatDobDDMMYYYY, parseExcelDobDDMMYYYY } from '@/lib/utils/validators';
 import { printStudentCorrectionCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { getStudentName, getFatherName, getSchoolName } from '@/lib/utils/kannadaNames';
@@ -305,7 +305,7 @@ export default function StudentsPage() {
       'PEN No': s.pen_no,
       'Student Name': getStudentName(s, language),
       'Gender': s.gender,
-      'Date of Birth': s.dob,
+      'Date of Birth': formatDobDDMMYYYY(s.dob) || s.dob,
       'Class': s.class_number,
       'Section': s.section,
       'Category': s.category,
@@ -358,7 +358,7 @@ export default function StudentsPage() {
       s.sats_no || '—',
       s.name,
       s.gender,
-      s.dob,
+      formatDobDDMMYYYY(s.dob) || s.dob,
       `Class ${s.class_number}-${s.section}`,
       s.category,
       s.caste,
@@ -1258,6 +1258,11 @@ export default function StudentsPage() {
         <ExcelImportModal
           schoolId={currentSchool?.id || 'school-1'}
           academicYear={academicYear}
+          schoolTaluk={currentSchool?.taluk}
+          schoolDistrict={currentSchool?.district}
+          existingStudents={state.students.filter(
+            (s) => s.school_id === (currentSchool?.id || 'school-1') && s.academic_year === academicYear
+          )}
           onClose={() => setImportModalOpen(false)}
           onImportSuccess={async (students) => {
             const count = await importStudents(students);
@@ -1489,14 +1494,78 @@ export default function StudentsPage() {
 // -------------------------------------------------------------
 // EXCEL IMPORT SUB-COMPONENT
 // -------------------------------------------------------------
+function normalizeExcelRowKeys(row: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {};
+  Object.entries(row).forEach(([key, value]) => {
+    const cleanKey = key.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (cleanKey && !(cleanKey in normalized)) {
+      normalized[cleanKey] = value;
+    }
+  });
+  return normalized;
+}
+
+function pickRawCell(normalizedRow: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const cleanKey = key.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const val = normalizedRow[cleanKey];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return val;
+    }
+  }
+  return '';
+}
+
+function pickStringCell(normalizedRow: Record<string, unknown>, keys: string[]): string {
+  const val = pickRawCell(normalizedRow, keys);
+  return val === undefined || val === null ? '' : String(val).trim();
+}
+
+function normalizeImportedGender(rawGender: string): 'BOY' | 'GIRL' | 'OTHER' {
+  const upper = rawGender.trim().toUpperCase();
+  if (!upper) return 'BOY';
+  if (upper.startsWith('F') || upper.includes('GIRL') || upper.includes('FEMALE')) return 'GIRL';
+  if (upper.includes('OTHER') || upper.includes('TRANS') || upper === 'T') return 'OTHER';
+  return 'BOY';
+}
+
+function normalizeImportedCategory(rawCategory: string): CategoryType {
+  const upper = rawCategory.trim().toUpperCase();
+  if (upper === 'SC') return 'SC';
+  if (upper === 'ST') return 'ST';
+  if (upper === 'GM' || upper === 'GEN' || upper === 'GENERAL' || upper === 'UR') return 'GM';
+  return 'OBC';
+}
+
+function parseImportedClass(rawClass: string): number {
+  if (!rawClass) return 8;
+  const romanMap: Record<string, number> = {
+    I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12,
+  };
+  const upper = rawClass.trim().toUpperCase();
+  if (romanMap[upper]) return romanMap[upper];
+  const digitMatch = upper.match(/\d+/);
+  if (digitMatch) {
+    const parsed = Number(digitMatch[0]);
+    if (parsed >= 1 && parsed <= 12) return parsed;
+  }
+  return 8;
+}
+
 function ExcelImportModal({
   schoolId,
   academicYear,
+  schoolTaluk,
+  schoolDistrict,
+  existingStudents,
   onClose,
   onImportSuccess,
 }: {
   schoolId: string;
   academicYear: string;
+  schoolTaluk?: string;
+  schoolDistrict?: string;
+  existingStudents: Student[];
   onClose: () => void;
   onImportSuccess: (students: Omit<Student, 'id' | 'created_at' | 'updated_at'>[]) => Promise<void>;
 }) {
@@ -1504,88 +1573,134 @@ function ExcelImportModal({
   const [parsedStudents, setParsedStudents] = useState<Omit<Student, 'id' | 'created_at' | 'updated_at'>[]>([]);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [invalidCount, setInvalidCount] = useState(0);
+  const [invalidReasons, setInvalidReasons] = useState<string[]>([]);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const bstr = evt.target?.result;
-      const wb = XLSX.read(bstr, { type: 'binary' });
-      const wsname = wb.SheetNames[0];
-      const ws = wb.Sheets[wsname];
-      const data = XLSX.utils.sheet_to_json(ws);
-      setFileData(data);
+    const buffer = await file.arrayBuffer();
+    const wb = XLSX.read(buffer, { type: 'array', codepage: 65001 });
+    const wsname = wb.SheetNames[0];
+    const ws = wb.Sheets[wsname];
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+    const data = rawRows.filter((row) =>
+      Object.values(row).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
+    );
+    setFileData(data);
 
-      const validList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[] = [];
-      let dups = 0;
-      let invalids = 0;
+    const existingAdmSet = new Set(
+      existingStudents.map((s) => s.admission_no.trim().toUpperCase()).filter(Boolean)
+    );
+    const existingSatsSet = new Set(
+      existingStudents.map((s) => (s.sats_no || '').trim().toUpperCase()).filter(Boolean)
+    );
 
-      data.forEach((row: any, idx) => {
-        const name = row['Student Name'] || row['name'] || row['NAME'];
-        const nameKannada = row['Student Name (Kannada)'] || row['Student Name Kannada'] || '';
-        const fatherName = row['Father Name'] || '';
-        const fatherNameKannada = row['Father Name (Kannada)'] || row['Father Name Kannada'] || '';
-        const motherName = row['Mother Name'] || '';
-        const motherNameKannada = row['Mother Name (Kannada)'] || row['Mother Name Kannada'] || '';
-        const admNo = row['Admission No'] || row['admission_no'] || row['ADM_NO'] || `ADM/2024/${idx + 100}`;
-        const satsNo = row['SATS No'] || row['sats_no'] || row['SATS'] || row['STA No'] || row['sta_no'] || '';
-        const cls = Number(row['Class'] || row['class'] || 8);
-        const sec = row['Section'] || row['section'] || 'A';
-        const gender = (row['Gender'] || row['gender'] || 'BOY').toString().toUpperCase().includes('G') ? 'GIRL' : 'BOY';
+    const validList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[] = [];
+    const reasons: string[] = [];
+    let dups = 0;
+    let invalids = 0;
 
-        if (!name || !nameKannada || !fatherName || !fatherNameKannada || !motherName || !motherNameKannada) {
-          invalids++;
-          return;
-        }
+    data.forEach((rawRow, idx) => {
+      const row = normalizeExcelRowKeys(rawRow);
+      const rowNumber = idx + 2;
 
-        validList.push({
-          school_id: schoolId,
-          academic_year: academicYear,
-          admission_no: String(admNo),
-          sats_no: String(satsNo),
-          pen_no: row['PEN'] || '',
-          apaar_id: row['APAAR'] || '',
-          aadhaar_no: row['Aadhaar'] || 'XXXX-XXXX-9999',
-          name: String(name),
-          name_kannada: String(nameKannada),
-          gender: gender as any,
-          dob: row['DOB'] || '2010-01-01',
-          religion: 'Hindu',
-          category: (row['Category'] || 'OBC') as CategoryType,
-          caste: row['Caste'] || 'General',
-          sub_caste: '',
-          father_name: String(fatherName),
-          father_name_kannada: String(fatherNameKannada),
-          mother_name: String(motherName),
-          mother_name_kannada: String(motherNameKannada),
-          cwsn: false,
-          mobile: row['Mobile'] || '9845000000',
-          class_number: cls,
-          section: sec,
-          place_of_birth: 'Karnataka',
-          taluk: 'Karnataka Taluk',
-          district: 'Karnataka District',
-          state: 'Karnataka',
-          nationality: 'Indian',
-          medium_of_instruction: 'Kannada',
-          admission_date: '2024-06-01',
-          status: 'ACTIVE',
-        });
+      const name = pickStringCell(row, ['Student Name', 'name', 'Name of Student', 'Student Name (English)']);
+      const nameKannada = pickStringCell(row, ['Student Name (Kannada)', 'Student Name Kannada', 'Kannada Name']);
+      const fatherName = pickStringCell(row, ['Father Name', "Father's Name", 'Father Name (English)']);
+      const fatherNameKannada = pickStringCell(row, ['Father Name (Kannada)', 'Father Name Kannada']);
+      const motherName = pickStringCell(row, ['Mother Name', "Mother's Name", 'Mother Name (English)']);
+      const motherNameKannada = pickStringCell(row, ['Mother Name (Kannada)', 'Mother Name Kannada']);
+      const explicitAdmNo = pickStringCell(row, ['Admission No', 'Admission Number', 'Adm No', 'admission_no', 'ADM_NO']);
+      const satsNo = pickStringCell(row, ['SATS No', 'SATS Number', 'sats_no', 'SATS', 'STA No', 'sta_no', 'STS No']);
+      const cls = parseImportedClass(pickStringCell(row, ['Class', 'Std', 'Standard', 'class_number']));
+      const sec = (pickStringCell(row, ['Section', 'Sec', 'section']) || 'A').toUpperCase();
+      const gender = normalizeImportedGender(pickStringCell(row, ['Gender', 'Sex', 'gender']));
+
+      if (!name) {
+        invalids++;
+        reasons.push(`Row ${rowNumber}: Missing Student Name.`);
+        return;
+      }
+
+      const rawDob = pickRawCell(row, ['DOB', 'DOB (dd-mm-yyyy)', 'Date of Birth', 'Birth Date', 'dob']);
+      const excelDateParsed =
+        typeof rawDob === 'number' && XLSX.SSF?.parse_date_code ? XLSX.SSF.parse_date_code(rawDob) : null;
+      const parsedDob = parseExcelDobDDMMYYYY(rawDob, excelDateParsed);
+
+      if (!parsedDob) {
+        invalids++;
+        reasons.push(
+          `Row ${rowNumber} (${name}): Invalid or missing DOB "${String(rawDob || '')}" — use dd-mm-yyyy (e.g. 15-05-2009).`
+        );
+        return;
+      }
+
+      const admNo = explicitAdmNo || `ADM/${academicYear}/${idx + 101}`;
+      const admKey = admNo.trim().toUpperCase();
+      const satsKey = satsNo.trim().toUpperCase();
+
+      if ((explicitAdmNo && existingAdmSet.has(admKey)) || (satsKey && existingSatsSet.has(satsKey))) {
+        dups++;
+        return;
+      }
+
+      existingAdmSet.add(admKey);
+      if (satsKey) existingSatsSet.add(satsKey);
+
+      const category = normalizeImportedCategory(pickStringCell(row, ['Category', 'Social Category', 'category']));
+      const rawAdmissionDate = pickRawCell(row, ['Admission Date', 'DOA', 'admission_date']);
+      const excelAdmDate =
+        typeof rawAdmissionDate === 'number' && XLSX.SSF?.parse_date_code
+          ? XLSX.SSF.parse_date_code(rawAdmissionDate)
+          : null;
+      const parsedAdmDate = parseExcelDobDDMMYYYY(rawAdmissionDate, excelAdmDate);
+
+      validList.push({
+        school_id: schoolId,
+        academic_year: academicYear,
+        admission_no: admNo,
+        sats_no: satsNo,
+        pen_no: pickStringCell(row, ['PEN', 'PEN No', 'pen_no']),
+        apaar_id: pickStringCell(row, ['APAAR', 'APAAR ID', 'apaar_id']),
+        aadhaar_no: pickStringCell(row, ['Aadhaar', 'Aadhaar No', 'aadhaar_no']) || 'XXXX-XXXX-9999',
+        name,
+        name_kannada: nameKannada,
+        gender,
+        dob: parsedDob.isoDate,
+        religion: pickStringCell(row, ['Religion', 'religion']) || 'Hindu',
+        category,
+        caste: pickStringCell(row, ['Caste', 'caste']) || 'General',
+        sub_caste: pickStringCell(row, ['Sub Caste', 'sub_caste']),
+        father_name: fatherName,
+        father_name_kannada: fatherNameKannada,
+        mother_name: motherName,
+        mother_name_kannada: motherNameKannada,
+        cwsn: pickStringCell(row, ['CWSN', 'cwsn']).toUpperCase() === 'YES',
+        mobile: pickStringCell(row, ['Mobile', 'Mobile No', 'Phone', 'Contact', 'mobile']),
+        class_number: cls,
+        section: sec,
+        place_of_birth: pickStringCell(row, ['Place of Birth', 'place_of_birth']) || schoolTaluk || 'Karnataka',
+        taluk: pickStringCell(row, ['Taluk', 'taluk']) || schoolTaluk || 'Karnataka Taluk',
+        district: pickStringCell(row, ['District', 'district']) || schoolDistrict || 'Karnataka District',
+        state: 'Karnataka',
+        nationality: 'Indian',
+        medium_of_instruction: pickStringCell(row, ['Medium', 'Medium of Instruction']) || 'Kannada',
+        admission_date: parsedAdmDate?.isoDate || `${academicYear.split('-')[0] || '2026'}-06-01`,
+        status: 'ACTIVE',
       });
+    });
 
-      setParsedStudents(validList);
-      setDuplicateCount(dups);
-      setInvalidCount(invalids);
-    };
-    reader.readAsBinaryString(file);
+    setParsedStudents(validList);
+    setDuplicateCount(dups);
+    setInvalidCount(invalids);
+    setInvalidReasons(reasons);
   };
 
   const handleDownloadSample = () => {
     const sample = [
       {
-        'Admission No': 'ADM/2024/101',
+        'Admission No': 'ADM/2026/101',
         'SATS No': '109855121',
         'Student Name': 'Darshan Kumar',
         'Student Name (Kannada)': '',
@@ -1599,10 +1714,10 @@ function ExcelImportModal({
         'Mother Name': 'Geetha',
         'Mother Name (Kannada)': '',
         'Mobile': '9845012345',
-        'DOB': '2009-05-15',
+        'DOB': '15-05-2009',
       },
       {
-        'Admission No': 'ADM/2024/102',
+        'Admission No': 'ADM/2026/102',
         'SATS No': '109855122',
         'Student Name': 'Bhavya R',
         'Student Name (Kannada)': '',
@@ -1616,7 +1731,7 @@ function ExcelImportModal({
         'Mother Name': 'Lakshmamma',
         'Mother Name (Kannada)': '',
         'Mobile': '9845012346',
-        'DOB': '2009-08-20',
+        'DOB': '20-08-2009',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sample);
@@ -1639,18 +1754,19 @@ function ExcelImportModal({
         </div>
 
         <p className="text-slate-500">
-          Upload standard application Excel or UDISE+ format spreadsheet. All rows are validated with duplicate
-          detection before committing to the database.
+          Upload standard application Excel or UDISE+ format spreadsheet. Enter Date of Birth (DOB) in{' '}
+          <strong className="text-slate-700 dark:text-slate-200 font-mono">dd-mm-yyyy</strong> format (e.g.{' '}
+          <span className="font-mono">15-05-2009</span>). Kannada names are optional during bulk import.
         </p>
 
         <div className="flex justify-between items-center p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
           <div>
             <div className="font-bold text-slate-800 dark:text-slate-200">Standard Excel Template</div>
-            <div className="text-[11px] text-slate-400">Download formatted template with columns</div>
+            <div className="text-[11px] text-slate-400">Download formatted template with DOB in dd-mm-yyyy</div>
           </div>
           <button
             onClick={handleDownloadSample}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Download Template
@@ -1662,13 +1778,16 @@ function ExcelImportModal({
           <input
             type="file"
             accept=".xlsx, .xls, .csv"
+            onClick={(e) => {
+              e.currentTarget.value = '';
+            }}
             onChange={handleFileUpload}
             className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-[#16284F] file:text-white file:font-bold cursor-pointer"
           />
         </div>
 
         {fileData.length > 0 && (
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2.5">
             <h4 className="font-bold text-slate-800 dark:text-slate-200">Validation Preview</h4>
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
               <div className="p-2 rounded-lg bg-[#EBF3FC] text-[#16284F] dark:bg-slate-800 dark:text-[#2563EB] font-bold">
@@ -1681,6 +1800,16 @@ function ExcelImportModal({
                 {invalidCount} Invalid Records
               </div>
             </div>
+            {invalidReasons.length > 0 && (
+              <div className="max-h-28 overflow-y-auto rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-2.5 space-y-1 text-[11px] text-rose-800 dark:text-rose-200">
+                {invalidReasons.slice(0, 10).map((msg, i) => (
+                  <div key={i}>{msg}</div>
+                ))}
+                {invalidReasons.length > 10 && (
+                  <div className="font-semibold">...and {invalidReasons.length - 10} more row(s).</div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

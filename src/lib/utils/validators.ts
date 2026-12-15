@@ -123,3 +123,86 @@ export function validateAadhaar(aadhaar: string): ValidationResult {
 
   return { isValid: true };
 }
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+/**
+ * Formats an ISO (YYYY-MM-DD) or DD-MM-YYYY date string strictly as dd-mm-yyyy.
+ */
+export function formatDobDDMMYYYY(dateStr?: string): string {
+  if (!dateStr) return '';
+  const trimmed = String(dateStr).trim();
+  const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (isoMatch) {
+    return `${isoMatch[3].padStart(2, '0')}-${isoMatch[2].padStart(2, '0')}-${isoMatch[1]}`;
+  }
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[1].padStart(2, '0')}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[3]}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Parses Excel DOB cells (dd-mm-yyyy / dd/mm/yyyy strings, Excel serial numbers, or ISO yyyy-mm-dd)
+ * into { isoDate: 'YYYY-MM-DD', displayDob: 'DD-MM-YYYY' }, or returns null if invalid.
+ */
+export function parseExcelDobDDMMYYYY(
+  rawDob: unknown,
+  excelParsedDate?: { y: number; m: number; d: number } | null
+): { isoDate: string; displayDob: string } | null {
+  if (rawDob === null || rawDob === undefined || String(rawDob).trim() === '') {
+    return null;
+  }
+
+  const buildResult = (year: number, month: number, day: number) => {
+    if (!isValidCalendarDate(year, month, day)) return null;
+    const dd = String(day).padStart(2, '0');
+    const mm = String(month).padStart(2, '0');
+    const yyyy = String(year).padStart(4, '0');
+    return {
+      isoDate: `${yyyy}-${mm}-${dd}`,
+      displayDob: `${dd}-${mm}-${yyyy}`,
+    };
+  };
+
+  if (excelParsedDate && typeof rawDob === 'number') {
+    return buildResult(excelParsedDate.y, excelParsedDate.m, excelParsedDate.d);
+  }
+
+  if (typeof rawDob === 'number' && Number.isFinite(rawDob)) {
+    const excelEpochUtc = Date.UTC(1899, 11, 30);
+    const parsed = new Date(excelEpochUtc + Math.floor(rawDob) * 86400000);
+    return buildResult(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, parsed.getUTCDate());
+  }
+
+  if (rawDob instanceof Date && !Number.isNaN(rawDob.getTime())) {
+    return buildResult(rawDob.getFullYear(), rawDob.getMonth() + 1, rawDob.getDate());
+  }
+
+  const str = String(rawDob).trim();
+
+  // Primary format: dd-mm-yyyy (or d-m-yyyy, dd/mm/yyyy, dd.mm.yyyy)
+  const dmyMatch = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmyMatch) {
+    return buildResult(Number(dmyMatch[3]), Number(dmyMatch[2]), Number(dmyMatch[1]));
+  }
+
+  // Fallback for ISO yyyy-mm-dd (4-digit year first)
+  const isoMatch = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (isoMatch) {
+    return buildResult(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+  }
+
+  return null;
+}
