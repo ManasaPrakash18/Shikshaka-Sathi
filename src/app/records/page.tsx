@@ -247,13 +247,13 @@ export default function RecordsPage() {
     const assessments = state.assessments.filter(
       (a) =>
         a.school_id === currentSchool.id &&
-        a.academic_year === academicYear &&
+        (a.academic_year === academicYear || !a.academic_year) &&
         a.student_id === student.id
     );
     const coCurricular = state.coCurricular.find(
       (c) =>
         c.school_id === currentSchool.id &&
-        c.academic_year === academicYear &&
+        (c.academic_year === academicYear || !c.academic_year) &&
         c.student_id === student.id
     );
     printOfficialProgressCard(
@@ -443,13 +443,13 @@ export default function RecordsPage() {
     const assessments = state.assessments.filter(
       (a) =>
         a.school_id === currentSchool.id &&
-        a.academic_year === academicYear &&
+        (a.academic_year === academicYear || !a.academic_year) &&
         a.student_id === student.id
     );
     const coCurricular = state.coCurricular.find(
       (c) =>
         c.school_id === currentSchool.id &&
-        c.academic_year === academicYear &&
+        (c.academic_year === academicYear || !c.academic_year) &&
         c.student_id === student.id
     );
 
@@ -492,13 +492,13 @@ export default function RecordsPage() {
       const assessments = state.assessments.filter(
         (a) =>
           a.school_id === currentSchool.id &&
-          a.academic_year === academicYear &&
+          (a.academic_year === academicYear || !a.academic_year) &&
           a.student_id === student.id
       );
       const coCurricular = state.coCurricular.find(
         (c) =>
           c.school_id === currentSchool.id &&
-          c.academic_year === academicYear &&
+          (c.academic_year === academicYear || !c.academic_year) &&
           c.student_id === student.id
       );
       htmlContent = getOfficialProgressCardHTML(

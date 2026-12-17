@@ -20,7 +20,7 @@ import {
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
-import { getDeletedRecordIds } from '@/lib/db/indexedDB';
+import { getDeletedRecordIds, deduplicateUsers } from '@/lib/db/indexedDB';
 import { User } from '@/lib/types';
 import { validatePhone, validateEmail } from '@/lib/utils/validators';
 import { getUserName, getSchoolName, toKannadaText } from '@/lib/utils/kannadaNames';
@@ -39,6 +39,7 @@ export default function CombinedFacultyPage() {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isAddingFaculty, setIsAddingFaculty] = useState(false);
 
   // Form state for adding faculty (name, role/designation, phone, email)
   const [form, setForm] = useState({
@@ -50,7 +51,9 @@ export default function CombinedFacultyPage() {
   });
 
   const deletedIds = getDeletedRecordIds();
-  const schoolFaculty = state.users.filter((u) => u.school_id === currentSchool?.id && !deletedIds.has(u.id));
+  const schoolFaculty = deduplicateUsers(
+    state.users.filter((u) => u.school_id === currentSchool?.id && !deletedIds.has(u.id))
+  );
 
   const filteredFaculty = schoolFaculty.filter(
     (f) =>
@@ -63,7 +66,7 @@ export default function CombinedFacultyPage() {
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentSchool) return;
+    if (!currentSchool || isAddingFaculty) return;
 
     if (!form.name.trim() || !form.name_kannada.trim() || !form.phone.trim()) {
       alert('Faculty name in English and Kannada and phone number are required.');
@@ -84,34 +87,58 @@ export default function CombinedFacultyPage() {
       }
     }
 
-    // Set expiry 7 days from now for new activation token
-    const expiryDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const targetRole = form.designation === 'Headmaster' ? 'SCHOOL_ADMIN' : 'FACULTY';
+    const cleanPhone = form.phone.replace(/\D/g, '').slice(-10);
+    const cleanEmail = form.email.trim().toLowerCase();
+    const duplicateExists = schoolFaculty.some(
+      (f) =>
+        (f.role === targetRole &&
+          f.name.trim().toUpperCase() === form.name.trim().toUpperCase() &&
+          String(f.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone) ||
+        (cleanEmail && f.email && f.email.trim().toLowerCase() === cleanEmail)
+    );
+    if (duplicateExists) {
+      alert(
+        language === 'kn'
+          ? 'ಈ ಬೋಧಕ ಸಿಬ್ಬಂದಿ (ಅಥವಾ ಇಮೇಲ್) ಈಗಾಗಲೇ ಶಾಲೆಯಲ್ಲಿ ನೋಂದಾಯಿಸಲಾಗಿದೆ.'
+          : 'A faculty member with this email or name and phone number already exists in this school.'
+      );
+      return;
+    }
 
-    const createdUser = await addFacultyUser({
-      school_id: currentSchool.id,
-      role: form.designation === 'Headmaster' ? 'SCHOOL_ADMIN' : 'FACULTY',
-      name: form.name.trim(),
-      name_kannada: form.name_kannada.trim(),
-      email: form.email.trim() || `${form.name.toLowerCase().replace(/\s+/g, '.')}@school.edu.in`,
-      phone: form.phone.trim(),
-      designation: form.designation,
-      status: 'ACTIVE',
-      activation_token: 'act_' + Math.random().toString(36).substring(2, 9),
-      token_expiry: expiryDate,
-    });
+    setIsAddingFaculty(true);
+    try {
+      // Set expiry 7 days from now for new activation token
+      const expiryDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    setAddModalOpen(false);
-    setForm({
-      name: '',
-      name_kannada: '',
-      phone: '',
-      email: '',
-      designation: 'Teacher',
-    });
+      const createdUser = await addFacultyUser({
+        school_id: currentSchool.id,
+        role: targetRole,
+        name: form.name.trim(),
+        name_kannada: form.name_kannada.trim(),
+        email: form.email.trim() || `${form.name.toLowerCase().replace(/\s+/g, '.')}@school.edu.in`,
+        phone: form.phone.trim(),
+        designation: form.designation,
+        status: 'ACTIVE',
+        activation_token: 'act_' + Math.random().toString(36).substring(2, 9),
+        token_expiry: expiryDate,
+      });
 
-    // Automatically prompt to share personal activation link
-    setSelectedUser(createdUser);
-    setInviteModalOpen(true);
+      setAddModalOpen(false);
+      setForm({
+        name: '',
+        name_kannada: '',
+        phone: '',
+        email: '',
+        designation: 'Teacher',
+      });
+
+      // Automatically prompt to share personal activation link
+      setSelectedUser(createdUser);
+      setInviteModalOpen(true);
+    } finally {
+      setIsAddingFaculty(false);
+    }
   };
 
   const handleToggleStatus = async (user: User) => {
@@ -478,9 +505,12 @@ export default function CombinedFacultyPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#19483B] text-white shadow-sm cursor-pointer"
+                  disabled={isAddingFaculty}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#19483B] text-white shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {language === 'kn' ? 'ಉಳಿಸಿ ಮತ್ತು ನೋಂದಾಯಿಸಿ' : 'Save & Register Faculty'}
+                  {isAddingFaculty
+                    ? (language === 'kn' ? 'ಉಳಿಸಲಾಗುತ್ತಿದೆ...' : 'Saving...')
+                    : (language === 'kn' ? 'ಉಳಿಸಿ ಮತ್ತು ನೋಂದಾಯಿಸಿ' : 'Save & Register Faculty')}
                 </button>
               </div>
             </form>

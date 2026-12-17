@@ -162,6 +162,60 @@ export function deduplicateStudents<T extends Partial<Student>>(
   return result;
 }
 
+/**
+ * Deduplicates users by exact ID and normalized (school_id, role, name, phone) identity.
+ */
+export function deduplicateUsers<T extends Partial<User>>(
+  users: T[],
+  preferFirst: boolean = false
+): T[] {
+  const result: T[] = [];
+  const keyToIndex = new Map<string, number>();
+
+  for (const u of users) {
+    if (!u) continue;
+    const school = String(u.school_id || '').trim();
+    const role = String(u.role || '').trim().toUpperCase();
+    const name = String(u.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const phone = String(u.phone || '').replace(/\D/g, '').slice(-10);
+
+    const keys: string[] = [];
+    if (u.id) keys.push(`id:${u.id}`);
+    if (school && role && name && phone.length >= 10) {
+      keys.push(`srnp:${school}|${role}|${name}|${phone}`);
+    }
+
+    let matchedIdx = -1;
+    for (const k of keys) {
+      const idx = keyToIndex.get(k);
+      if (idx !== undefined) {
+        matchedIdx = idx;
+        break;
+      }
+    }
+
+    if (matchedIdx === -1) {
+      const newIdx = result.length;
+      result.push(u);
+      keys.forEach((k) => keyToIndex.set(k, newIdx));
+    } else if (!preferFirst) {
+      const existing = result[matchedIdx];
+      const tsNew = new Date(u.updated_at || u.created_at || 0).getTime() || 0;
+      const tsOld = new Date(existing.updated_at || existing.created_at || 0).getTime() || 0;
+      const idNew = String(u.id || '');
+      const idOld = String(existing.id || '');
+      if (tsNew > tsOld || (tsNew === tsOld && idNew > idOld)) {
+        result[matchedIdx] = u;
+      }
+      keys.forEach((k) => keyToIndex.set(k, matchedIdx));
+    } else {
+      keys.forEach((k) => keyToIndex.set(k, matchedIdx));
+    }
+  }
+
+  return result;
+}
+
 export function getInitialState(): ERPStorageState {
   // Combine official Karnataka schools & users with full test suite data
   const schoolMap = new Map<string, School>();
@@ -431,6 +485,12 @@ class ERPLocalDB {
             }
           });
 
+          const dedupedUsers = deduplicateUsers(idbState.users);
+          if (dedupedUsers.length !== idbState.users.length) {
+            idbState.users = dedupedUsers;
+            needsUpdate = true;
+          }
+
           // Merge missing faculty assignments
           defaultSeed.facultyAssignments.forEach((fa) => {
             if (
@@ -479,6 +539,9 @@ class ERPLocalDB {
         const parsed = JSON.parse(ls);
         if (Array.isArray(parsed.students)) {
           parsed.students = deduplicateStudents(parsed.students);
+        }
+        if (Array.isArray(parsed.users)) {
+          parsed.users = deduplicateUsers(parsed.users);
         }
         this.state = parsed;
         await this.persistState(parsed);

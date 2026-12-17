@@ -479,8 +479,12 @@ export function getOfficialProgressCardHTML(
   let hasMarks = false;
 
   const rowsHtml = subjects.map((subj) => {
-    const getM = (type: string) =>
-      assessments.find((a) => a.subject_name === subj && a.assessment_type === type)?.total_marks ?? null;
+    const getM = (type: string) => {
+      const raw = assessments.find((a) => a.subject_name === subj && a.assessment_type === type)?.total_marks;
+      if (raw === undefined || raw === null) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
 
     const fa1 = getM('FA1');
     const fa2 = getM('FA2');

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -91,21 +91,38 @@ export default function ConsolidatedReportsPage() {
 
   // Preview Modal
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const didAutoSelectClassRef = useRef<boolean>(false);
 
   const availableSubjects = getStandardSubjects(selectedClass);
 
-  // Active students in selected class and section (sorted alphabetically)
+  // Active students in selected class and section (sorted alphabetically, matching /marks year logic)
+  const schoolActiveStudents = state.students.filter(
+    (s) =>
+      s.school_id === currentSchool?.id &&
+      (s.academic_year === academicYear || !s.academic_year || s.academic_year === '2026-27' || s.academic_year === '2024-25') &&
+      s.status === 'ACTIVE'
+  );
+
   const activeStudents = sortStudentsAlphabetically(
-    state.students.filter(
+    schoolActiveStudents.filter(
       (s) =>
-        s.school_id === currentSchool?.id &&
-        s.academic_year === academicYear &&
         s.class_number === selectedClass &&
-        (selectedSection === 'ALL' || s.section === selectedSection) &&
-        s.status === 'ACTIVE'
+        (selectedSection === 'ALL' || s.section === selectedSection)
     ),
     language
   );
+
+  // Auto-select first enrolled class once on load if default Class 10 has no active students
+  useEffect(() => {
+    if (didAutoSelectClassRef.current || schoolActiveStudents.length === 0) return;
+    if (activeStudents.length === 0) {
+      const classes = Array.from(new Set(schoolActiveStudents.map((s) => s.class_number))).sort((a, b) => a - b);
+      if (classes.length > 0) {
+        setSelectedClass(classes[0]);
+      }
+    }
+    didAutoSelectClassRef.current = true;
+  }, [schoolActiveStudents.length, activeStudents.length]);
 
   // Dynamic assessment rows for Annual Register
   const getAssessmentRows = (cls: number): AssessmentRowConfig[] => {
@@ -149,52 +166,55 @@ export default function ConsolidatedReportsPage() {
 
   const assessmentRows = getAssessmentRows(selectedClass);
 
+  const findAssessmentRecord = (studentId: string, subjectName: string, assessmentType: string) =>
+    state.assessments.find(
+      (a) =>
+        a.school_id === currentSchool?.id &&
+        (a.academic_year === academicYear || !a.academic_year) &&
+        a.student_id === studentId &&
+        a.subject_name === subjectName &&
+        a.assessment_type === assessmentType
+    );
+
+  const parseMarkNumber = (val: unknown): number | null => {
+    if (val === undefined || val === null || val === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
+
   // Helper to extract assessment mark & grade for student and subject
   const getStudentMarkForAssessment = (studentId: string, subjectName: string, rowCode: string) => {
     if (rowCode === 'SEM1') {
-      const fa1 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'FA1'
-      );
-      const fa2 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'FA2'
-      );
-      const sa1 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'SA1'
-      );
-      if (fa1 && fa2 && sa1) {
-        const sum = (Number(fa1.total_marks) || 0) + (Number(fa2.total_marks) || 0) + (Number(sa1.total_marks) || 0);
-        return { marks: sum.toFixed(1), grade: calculateGrade(sum, 50) };
+      const fa1 = findAssessmentRecord(studentId, subjectName, 'FA1');
+      const fa2 = findAssessmentRecord(studentId, subjectName, 'FA2');
+      const sa1 = findAssessmentRecord(studentId, subjectName, 'SA1');
+      const m1 = parseMarkNumber(fa1?.total_marks);
+      const m2 = parseMarkNumber(fa2?.total_marks);
+      const m3 = parseMarkNumber(sa1?.total_marks);
+      if (m1 !== null && m2 !== null && m3 !== null) {
+        const sum = m1 + m2 + m3;
+        return { marks: sum.toFixed(1), grade: calculateGrade(sum, 50, selectedClass) };
       }
       return { marks: '-', grade: '-' };
     }
 
     if (rowCode === 'SEM2') {
-      const fa3 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'FA3'
-      );
-      const fa4 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'FA4'
-      );
-      const sa2 = state.assessments.find(
-        (a) => a.student_id === studentId && a.subject_name === subjectName && a.assessment_type === 'SA2'
-      );
-      if (fa3 && fa4 && sa2) {
-        const sum = (Number(fa3.total_marks) || 0) + (Number(fa4.total_marks) || 0) + (Number(sa2.total_marks) || 0);
-        return { marks: sum.toFixed(1), grade: calculateGrade(sum, 50) };
+      const fa3 = findAssessmentRecord(studentId, subjectName, 'FA3');
+      const fa4 = findAssessmentRecord(studentId, subjectName, 'FA4');
+      const sa2 = findAssessmentRecord(studentId, subjectName, 'SA2');
+      const m3 = parseMarkNumber(fa3?.total_marks);
+      const m4 = parseMarkNumber(fa4?.total_marks);
+      const m5 = parseMarkNumber(sa2?.total_marks);
+      if (m3 !== null && m4 !== null && m5 !== null) {
+        const sum = m3 + m4 + m5;
+        return { marks: sum.toFixed(1), grade: calculateGrade(sum, 50, selectedClass) };
       }
       return { marks: '-', grade: '-' };
     }
 
     if (rowCode === 'ANNUAL') {
       const getMarks = (assessmentType: string) =>
-        state.assessments.find(
-          (a) =>
-            a.school_id === currentSchool?.id &&
-            a.academic_year === academicYear &&
-            a.student_id === studentId &&
-            a.subject_name === subjectName &&
-            a.assessment_type === assessmentType
-        )?.total_marks ?? null;
+        parseMarkNumber(findAssessmentRecord(studentId, subjectName, assessmentType)?.total_marks);
       const annualMarks = calculateAnnualMarks(selectedClass, subjectName, {
         fa1: getMarks('FA1'),
         fa2: getMarks('FA2'),
@@ -212,51 +232,39 @@ export default function ConsolidatedReportsPage() {
     }
 
     // Direct assessment lookup (FA1, FA2, SA1, FA3, FA4, SA2)
-    const rec = state.assessments.find(
-      (a) =>
-        a.school_id === currentSchool?.id &&
-        a.academic_year === academicYear &&
-        a.student_id === studentId &&
-        a.subject_name === subjectName &&
-        a.assessment_type === rowCode
-    );
+    const rec = findAssessmentRecord(studentId, subjectName, rowCode);
+    const num = parseMarkNumber(rec?.total_marks);
 
-    return rec ? { marks: rec.total_marks, grade: rec.grade } : { marks: '-', grade: '-' };
+    return rec && num !== null ? { marks: num, grade: rec.grade } : { marks: '-', grade: '-' };
   };
 
   // Helper to compute Assessment-Wise Student Totals
   const getAssessmentStudentSummary = (studentId: string, assessmentType: string) => {
     let totalObtained = 0;
     let subjectsEvaluated = 0;
+    let maxTotal = 0;
 
     availableSubjects.forEach((sub) => {
-      const rec = state.assessments.find(
-        (a) =>
-          a.school_id === currentSchool?.id &&
-          a.academic_year === academicYear &&
-          a.student_id === studentId &&
-          a.subject_name === sub &&
-          a.assessment_type === assessmentType
-      );
-      if (rec && typeof rec.total_marks === 'number') {
-        totalObtained += rec.total_marks;
+      const rec = findAssessmentRecord(studentId, sub, assessmentType);
+      const num = parseMarkNumber(rec?.total_marks);
+      if (rec && num !== null) {
+        totalObtained += num;
         subjectsEvaluated++;
       }
+      const maxForSubj =
+        selectedClass <= 5
+          ? assessmentType.startsWith('FA') ? 15 : 20
+          : selectedClass <= 8
+          ? assessmentType.startsWith('FA') ? 10 : 30
+          : assessmentType.startsWith('FA') ? 50 : sub.includes('First Language') ? 100 : 80;
+      maxTotal += maxForSubj;
     });
 
-    const maxPerSubj =
-      selectedClass <= 5
-        ? assessmentType.startsWith('FA') ? 15 : 20
-        : selectedClass <= 8
-        ? assessmentType.startsWith('FA') ? 10 : 30
-        : assessmentType.startsWith('FA') ? 50 : 100;
-
-    const maxTotal = availableSubjects.length * maxPerSubj;
     const percentage = maxTotal > 0 ? (totalObtained / maxTotal) * 100 : 0;
-    const overallGrade = calculateGrade(percentage, 100);
+    const overallGrade = calculateGrade(percentage, 100, selectedClass);
 
     return {
-      totalObtained,
+      totalObtained: Number(totalObtained.toFixed(1)),
       maxTotal,
       percentage: percentage.toFixed(1),
       overallGrade,
@@ -305,7 +313,7 @@ export default function ConsolidatedReportsPage() {
     } else {
       activeStudents.forEach((st, idx) => {
         const co = state.coCurricular.find(
-          (c) => c.school_id === currentSchool?.id && c.academic_year === academicYear && c.student_id === st.id
+          (c) => c.school_id === currentSchool?.id && (c.academic_year === academicYear || !c.academic_year) && c.student_id === st.id
         );
 
         assessmentRows.forEach((ar, aIdx) => {
@@ -358,16 +366,10 @@ export default function ConsolidatedReportsPage() {
         const sum = getAssessmentStudentSummary(stId, selectedAssessment);
         const subjectMarks: Record<string, { marks: number; grade: string }> = {};
         availableSubjects.forEach((sub) => {
-          const rec = state.assessments.find(
-            (a) =>
-              a.school_id === currentSchool.id &&
-              a.academic_year === academicYear &&
-              a.student_id === stId &&
-              a.subject_name === sub &&
-              a.assessment_type === selectedAssessment
-          );
-          if (rec && typeof rec.total_marks === 'number') {
-            subjectMarks[sub] = { marks: rec.total_marks, grade: rec.grade };
+          const rec = findAssessmentRecord(stId, sub, selectedAssessment);
+          const num = parseMarkNumber(rec?.total_marks);
+          if (rec && num !== null) {
+            subjectMarks[sub] = { marks: num, grade: rec.grade };
           }
         });
 
@@ -474,7 +476,7 @@ export default function ConsolidatedReportsPage() {
       const pdfBody: any[] = [];
       activeStudents.forEach((st, sIdx) => {
         const co = state.coCurricular.find(
-          (c) => c.school_id === currentSchool?.id && c.academic_year === academicYear && c.student_id === st.id
+          (c) => c.school_id === currentSchool?.id && (c.academic_year === academicYear || !c.academic_year) && c.student_id === st.id
         );
 
         assessmentRows.forEach((ar, aIdx) => {
@@ -1164,7 +1166,7 @@ export default function ConsolidatedReportsPage() {
                           const co = state.coCurricular.find(
                             (record) =>
                               record.school_id === currentSchool.id &&
-                              record.academic_year === academicYear &&
+                              (record.academic_year === academicYear || !record.academic_year) &&
                               record.student_id === st.id
                           );
                           return assessmentRows.map((assessment, rowIndex) => (

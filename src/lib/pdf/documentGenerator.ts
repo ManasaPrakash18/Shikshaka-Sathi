@@ -601,19 +601,24 @@ export function generateMarksCardPDF(
     const fa4 = assessments.find((a) => a.subject_name === subj && a.assessment_type === 'FA4');
     const sa2 = assessments.find((a) => a.subject_name === subj && a.assessment_type === 'SA2');
 
-    const fa1Marks = fa1?.total_marks ?? '-';
-    const fa2Marks = fa2?.total_marks ?? '-';
-    const sa1Marks = sa1?.total_marks ?? '-';
-    const fa3Marks = fa3?.total_marks ?? '-';
-    const fa4Marks = fa4?.total_marks ?? '-';
-    const sa2Marks = sa2?.total_marks ?? '-';
+    const toNum = (val: unknown) => {
+      if (val === undefined || val === null || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
+    const fa1Marks = toNum(fa1?.total_marks) ?? '-';
+    const fa2Marks = toNum(fa2?.total_marks) ?? '-';
+    const sa1Marks = toNum(sa1?.total_marks) ?? '-';
+    const fa3Marks = toNum(fa3?.total_marks) ?? '-';
+    const fa4Marks = toNum(fa4?.total_marks) ?? '-';
+    const sa2Marks = toNum(sa2?.total_marks) ?? '-';
     const annualMarks = calculateAnnualMarks(student.class_number, subj, {
-      fa1: fa1?.total_marks ?? null,
-      fa2: fa2?.total_marks ?? null,
-      sa1: sa1?.total_marks ?? null,
-      fa3: fa3?.total_marks ?? null,
-      fa4: fa4?.total_marks ?? null,
-      sa2: sa2?.total_marks ?? null,
+      fa1: toNum(fa1?.total_marks),
+      fa2: toNum(fa2?.total_marks),
+      sa1: toNum(sa1?.total_marks),
+      fa3: toNum(fa3?.total_marks),
+      fa4: toNum(fa4?.total_marks),
+      sa2: toNum(sa2?.total_marks),
     });
 
     if (annualMarks !== null) {

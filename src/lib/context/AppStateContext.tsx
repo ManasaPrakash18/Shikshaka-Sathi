@@ -19,7 +19,7 @@ import {
   StudentPromotionRecord,
   SyncState,
 } from '../types';
-import { erpLocalDB, ERPStorageState, getInitialState, markRecordDeleted, deduplicateStudents } from '../db/indexedDB';
+import { erpLocalDB, ERPStorageState, getInitialState, markRecordDeleted, deduplicateStudents, deduplicateUsers } from '../db/indexedDB';
 import { syncEngine, SyncEngineStatus } from '../db/syncEngine';
 import { isSupabaseConfigured, getSupabaseClient } from '../db/supabaseClient';
 
@@ -451,6 +451,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         const existing = existingIdx !== undefined ? assessmentsCopy[existingIdx] : undefined;
         const fullRecord: AssessmentRecord = {
           ...record,
+          primary_fa: record.primary_fa ?? existing?.primary_fa,
+          primary_sa: record.primary_sa ?? existing?.primary_sa,
+          high_school_fa: record.high_school_fa ?? existing?.high_school_fa,
+          high_school_sa: record.high_school_sa ?? existing?.high_school_sa,
+          total_marks: Number(record.total_marks) || 0,
+          max_marks: Number(record.max_marks) || 50,
           id: existing?.id || `mrk_${now}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
           updated_at: isoNow,
         };
@@ -933,29 +939,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const addFacultyUser = async (userData: Omit<User, 'id' | 'created_at' | 'updated_at'>): Promise<User> => {
     const newUser: User = {
       ...userData,
-      id: `user_${Date.now()}`,
+      id: `user_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       status: 'ACTIVE',
       activation_token: userData.activation_token || `token_${Math.random().toString(36).substring(2, 10)}`,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
-    await persistAndNotify((prev) => ({
-      ...prev,
-      users: [...prev.users, newUser],
-    }));
-
-    await syncEngine.enqueueOperation({
-      idempotency_key: `create_faculty_${newUser.id}`,
-      school_id: newUser.school_id || '',
-      user_id: 'school_admin',
-      entity_type: 'faculty',
-      record_id: newUser.id,
-      operation_type: 'CREATE',
-      data: newUser,
+    let persistedUser: User = newUser;
+    await persistAndNotify((prev) => {
+      const nextUsers = deduplicateUsers([...prev.users, newUser]);
+      const matched = nextUsers.find(
+        (u) =>
+          u.id === newUser.id ||
+          (u.school_id === newUser.school_id &&
+            u.role === newUser.role &&
+            u.name.trim().toUpperCase() === newUser.name.trim().toUpperCase() &&
+            String(u.phone || '').replace(/\D/g, '').slice(-10) ===
+              String(newUser.phone || '').replace(/\D/g, '').slice(-10))
+      );
+      if (matched) persistedUser = matched;
+      return {
+        ...prev,
+        users: nextUsers,
+      };
     });
 
-    return newUser;
+    await syncEngine.enqueueOperation({
+      idempotency_key: `create_faculty_${persistedUser.id}`,
+      school_id: persistedUser.school_id || '',
+      user_id: 'school_admin',
+      entity_type: 'faculty',
+      record_id: persistedUser.id,
+      operation_type: 'CREATE',
+      data: persistedUser,
+    });
+
+    return persistedUser;
   };
 
   const toggleFacultyStatus = async (userId: string, newStatus: 'ACTIVE' | 'REVOKED') => {
@@ -989,51 +1009,94 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const existing = latest.users.find((u) => u.id === userId);
     if (!existing) return;
 
-    markRecordDeleted(userId);
+    const targetSchool = String(existing.school_id || '').trim();
+    const targetRole = String(existing.role || '').trim().toUpperCase();
+    const targetName = String(existing.name || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const targetPhone = String(existing.phone || '').replace(/\D/g, '').slice(-10);
+
+    const idsToDelete = new Set<string>([userId]);
+    latest.users.forEach((u) => {
+      if (
+        targetSchool &&
+        targetRole &&
+        targetName &&
+        targetPhone.length >= 10 &&
+        String(u.school_id || '').trim() === targetSchool &&
+        String(u.role || '').trim().toUpperCase() === targetRole &&
+        String(u.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === targetName &&
+        String(u.phone || '').replace(/\D/g, '').slice(-10) === targetPhone
+      ) {
+        idsToDelete.add(u.id);
+      }
+    });
+
+    idsToDelete.forEach((id) => markRecordDeleted(id));
     latest.facultyAssignments
-      .filter((fa) => fa.faculty_id === userId)
+      .filter((fa) => idsToDelete.has(fa.faculty_id))
       .forEach((fa) => markRecordDeleted(fa.id));
 
     await persistAndNotify((prev) => ({
       ...prev,
-      users: prev.users.filter((u) => u.id !== userId),
-      facultyAssignments: prev.facultyAssignments.filter((fa) => fa.faculty_id !== userId),
+      users: prev.users.filter((u) => !idsToDelete.has(u.id)),
+      facultyAssignments: prev.facultyAssignments.filter((fa) => !idsToDelete.has(fa.faculty_id)),
       syncQueue: (prev.syncQueue || []).filter(
         (op) =>
           !(
             op.entity_type === 'faculty' &&
-            op.record_id === userId &&
+            idsToDelete.has(op.record_id) &&
             op.operation_type !== 'DELETE'
           )
       ),
     }));
 
-    let deletedOnCloud = false;
+    const failedIds: string[] = [];
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseClient();
       if (supabase) {
         try {
-          await supabase.from('faculty_assignments').delete().eq('faculty_id', userId);
-          const { error } = await supabase.from('users').delete().eq('id', userId);
-          if (!error) {
-            deletedOnCloud = true;
-          } else {
-            console.warn('Cloud delete faculty notice:', error.message);
+          if (targetSchool && targetName && targetPhone.length >= 10) {
+            const { data: cloudDupes } = await supabase
+              .from('users')
+              .select('id, role, name, phone')
+              .eq('school_id', targetSchool);
+            (cloudDupes || []).forEach((u: any) => {
+              if (
+                String(u.role || '').trim().toUpperCase() === targetRole &&
+                String(u.name || '').trim().toUpperCase().replace(/\s+/g, ' ') === targetName &&
+                String(u.phone || '').replace(/\D/g, '').slice(-10) === targetPhone
+              ) {
+                idsToDelete.add(u.id);
+                markRecordDeleted(u.id);
+              }
+            });
           }
-        } catch {}
+          const idList = Array.from(idsToDelete);
+          await supabase.from('faculty_assignments').delete().in('faculty_id', idList);
+          const { error } = await supabase.from('users').delete().in('id', idList);
+          if (error) {
+            console.warn('Cloud delete faculty notice:', error.message);
+            failedIds.push(...idList);
+          }
+        } catch {
+          failedIds.push(...Array.from(idsToDelete));
+        }
+      } else {
+        failedIds.push(...Array.from(idsToDelete));
       }
     }
 
-    if (!deletedOnCloud) {
-      await syncEngine.enqueueOperation({
-        idempotency_key: `delete_faculty_${userId}_${Date.now()}`,
-        school_id: existing.school_id || '',
-        user_id: 'school_admin',
-        entity_type: 'faculty',
-        record_id: userId,
-        operation_type: 'DELETE',
-        data: { id: userId },
-      });
+    if (failedIds.length > 0) {
+      await syncEngine.enqueueOperations(
+        failedIds.map((id) => ({
+          idempotency_key: `delete_faculty_${id}_${Date.now()}`,
+          school_id: existing.school_id || '',
+          user_id: 'school_admin',
+          entity_type: 'faculty' as const,
+          record_id: id,
+          operation_type: 'DELETE' as const,
+          data: { id },
+        }))
+      );
     }
   };
 

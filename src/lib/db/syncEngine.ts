@@ -1,5 +1,5 @@
 import { SyncOperation, SyncState } from '../types';
-import { erpLocalDB, ERPStorageState, getDeletedRecordIds, deduplicateStudents } from './indexedDB';
+import { erpLocalDB, ERPStorageState, getDeletedRecordIds, deduplicateStudents, deduplicateUsers } from './indexedDB';
 import { isSupabaseConfigured, getSupabaseClient } from './supabaseClient';
 import { parseExcelDobDDMMYYYY } from '../utils/validators';
 
@@ -344,38 +344,12 @@ class SyncEngine {
                 markMap.set(key, payload);
               });
               const dedupedMarks = Array.from(markMap.values());
-              const chunks: any[][] = [];
-              for (let i = 0; i < dedupedMarks.length; i += 50) {
-                chunks.push(dedupedMarks.slice(i, i + 50));
-              }
-              const syncedKeys = new Set<string>();
-              await Promise.all(
-                chunks.map(async (chunk) => {
-                  const { error } = await client.from('assessment_records').upsert(chunk, {
-                    onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
-                  });
-                  if (!error) {
-                    chunk.forEach((m) =>
-                      syncedKeys.add(`${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`)
-                    );
-                  } else {
-                    for (const m of chunk) {
-                      const { error: rowErr } = await client.from('assessment_records').upsert(m, {
-                        onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
-                      });
-                      if (!rowErr) {
-                        syncedKeys.add(`${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`);
-                      } else {
-                        errors.push(`marks: ${rowErr.message}`);
-                      }
-                    }
-                  }
-                })
-              );
+              const batchRes = await upsertAssessmentMarksResilient(client, dedupedMarks);
+              errors.push(...batchRes.errors);
               for (const op of marksUpsertOps) {
                 const p = formatForSupabase('assessment_records', op.data);
                 const key = `${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`;
-                if (syncedKeys.has(key)) {
+                if (batchRes.syncedKeys.has(key)) {
                   op.status = 'SYNCED';
                   syncedCount++;
                 } else {
@@ -397,20 +371,18 @@ class SyncEngine {
                 ccMap.set(`${payload.school_id}_${payload.academic_year}_${payload.student_id}`, payload);
               });
               const dedupedCC = Array.from(ccMap.values());
-              const { error } = await client.from('co_curricular_grades').upsert(dedupedCC, {
-                onConflict: 'school_id,academic_year,student_id',
-              });
-              if (!error) {
-                ccUpsertOps.forEach((op) => {
+              const batchRes = await upsertCoCurricularResilient(client, dedupedCC);
+              errors.push(...batchRes.errors);
+              for (const op of ccUpsertOps) {
+                const p = formatForSupabase('co_curricular_grades', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}`;
+                if (batchRes.syncedKeys.has(key)) {
                   op.status = 'SYNCED';
                   syncedCount++;
-                });
-              } else {
-                errors.push(`cocurricular: ${error.message}`);
-                ccUpsertOps.forEach((op) => {
+                } else {
                   op.status = 'FAILED';
                   op.retry_count = (op.retry_count || 0) + 1;
-                });
+                }
               }
             })()
           );
@@ -598,17 +570,19 @@ class SyncEngine {
         })(),
         (async () => {
           if (!state.users || state.users.length === 0) return;
-          const usersToSync = state.users.filter(
-            (u) =>
-              !isDeleted(u.id) &&
-              (!activeSchoolId || u.school_id === activeSchoolId) &&
-              u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
-              u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
-              u.id !== 'a0000000-0000-0000-0000-000000000001' &&
-              u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
-              u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
-              u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
-              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          const usersToSync = deduplicateUsers(
+            state.users.filter(
+              (u) =>
+                !isDeleted(u.id) &&
+                (!activeSchoolId || u.school_id === activeSchoolId) &&
+                u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
+                u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
+                u.id !== 'a0000000-0000-0000-0000-000000000001' &&
+                u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+                u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
+                u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
+                (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+            )
           );
           if (usersToSync.length === 0) return;
           const { error } = await client.from('users').upsert(
@@ -648,41 +622,17 @@ class SyncEngine {
               dedupedMarks.push(m);
             }
           }
-          const chunks: any[][] = [];
-          for (let i = 0; i < dedupedMarks.length; i += 50) {
-            chunks.push(dedupedMarks.slice(i, i + 50));
-          }
-          const chunkResults = await Promise.all(
-            chunks.map((chunk) =>
-              client.from('assessment_records').upsert(chunk, {
-                onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
-              })
-            )
-          );
-          const firstErr = chunkResults.find((r) => r.error)?.error;
-          if (firstErr) syncErrors.push(`assessment_records: ${firstErr.message}`);
-          else counts.assessments = dedupedMarks.length;
+          const batchRes = await upsertAssessmentMarksResilient(client, dedupedMarks);
+          if (batchRes.errors.length > 0) syncErrors.push(batchRes.errors[0]);
+          counts.assessments = batchRes.syncedKeys.size;
         })(),
         (async () => {
           const scopedCC = (state.coCurricular || []).filter((c) => matchesSchoolScope(c.school_id));
           if (scopedCC.length === 0) return;
-          const { error } = await client.from('co_curricular_grades').upsert(
-            scopedCC.map((c) => ({
-              id: c.id,
-              school_id: c.school_id,
-              student_id: c.student_id,
-              academic_year: c.academic_year,
-              class_number: Number(c.class_number),
-              daihika_arogya: c.daihika_arogya || 'A',
-              moulya: c.moulya || 'A',
-              kaaryanubhava: c.kaaryanubhava || 'A',
-              kala: c.kala || 'A',
-              updated_by: c.updated_by || null,
-            })),
-            { onConflict: 'school_id,academic_year,student_id' }
-          );
-          if (error) syncErrors.push(`co_curricular_grades: ${error.message}`);
-          else counts.coCurricular = scopedCC.length;
+          const formattedCC = scopedCC.map((c) => formatForSupabase('co_curricular_grades', c));
+          const batchRes = await upsertCoCurricularResilient(client, formattedCC);
+          if (batchRes.errors.length > 0) syncErrors.push(batchRes.errors[0]);
+          counts.coCurricular = batchRes.syncedKeys.size;
         })(),
         (async () => {
           const scopedCal = (state.calendarEvents || []).filter((ev) => matchesSchoolScope(ev.school_id));
@@ -1141,7 +1091,7 @@ class SyncEngine {
             }
           }
 
-          currentState.users = [...usersData, ...kept];
+          currentState.users = deduplicateUsers([...usersData, ...kept], true);
           if (removedUserIds.size > 0) {
             currentState.facultyAssignments = (currentState.facultyAssignments || []).filter(
               (fa) => !removedUserIds.has(fa.faculty_id)
@@ -1170,11 +1120,21 @@ class SyncEngine {
           counts.students = normalizedStudents.length;
         }
 
-        // 4. Assessment Records (preserve local component breakdown when cloud only stores totals)
+        // 4. Assessment Records (normalize numeric fields and preserve local component breakdown & pending saves)
         const { data: marksData, error: mErr } = marksRes;
         if (!mErr && marksData && marksData.length > 0) {
           const getMarkKey = (m: any) =>
             `${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`;
+          const pendingMarkKeys = new Set(
+            (currentState.syncQueue || [])
+              .filter(
+                (op) =>
+                  (op.status === 'PENDING' || op.status === 'FAILED') &&
+                  op.entity_type === 'marks' &&
+                  op.data
+              )
+              .map((op) => getMarkKey(op.data))
+          );
           const localByKey = new Map<string, any>();
           const localById = new Map<string, any>();
           (currentState.assessments || []).forEach((m: any) => {
@@ -1186,8 +1146,16 @@ class SyncEngine {
           marksData.forEach((cloudMark: any) => {
             const key = getMarkKey(cloudMark);
             const localMatch = localById.get(cloudMark.id) || localByKey.get(key);
+            if (localMatch && pendingMarkKeys.has(key)) {
+              mergedMarksMap.set(key, localMatch);
+              return;
+            }
             const merged = {
               ...cloudMark,
+              class_number: Number(cloudMark.class_number ?? localMatch?.class_number ?? 1) || 1,
+              total_marks: Number(cloudMark.total_marks ?? 0) || 0,
+              max_marks: Number(cloudMark.max_marks ?? localMatch?.max_marks ?? 50) || 50,
+              attendance_count: Number(cloudMark.attendance_count ?? localMatch?.attendance_count ?? 0) || 0,
               primary_fa: cloudMark.primary_fa ?? localMatch?.primary_fa,
               primary_sa: cloudMark.primary_sa ?? localMatch?.primary_sa,
               high_school_fa: cloudMark.high_school_fa ?? localMatch?.high_school_fa,
@@ -1407,6 +1375,109 @@ async function upsertStudentsResilient(
   );
 
   return { syncedIds, errors };
+}
+
+async function upsertAssessmentMarksResilient(
+  client: any,
+  marks: any[]
+): Promise<{ syncedKeys: Set<string>; errors: string[] }> {
+  const syncedKeys = new Set<string>();
+  const errors: string[] = [];
+  const getKey = (m: any) =>
+    `${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`;
+
+  const chunks: any[][] = [];
+  for (let i = 0; i < marks.length; i += 50) {
+    chunks.push(marks.slice(i, i + 50));
+  }
+
+  for (const chunk of chunks) {
+    const { error } = await client.from('assessment_records').upsert(chunk, {
+      onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
+    });
+    if (!error) {
+      chunk.forEach((m) => syncedKeys.add(getKey(m)));
+      continue;
+    }
+
+    // If composite unique constraint doesn't exist in Postgres (42P10) or batch fails, match existing IDs and upsert by id
+    const schoolIds = Array.from(new Set(chunk.map((m) => m.school_id).filter(Boolean)));
+    const cloudIdByKey = new Map<string, string>();
+    if (schoolIds.length > 0) {
+      try {
+        const { data: existingRows } = await client
+          .from('assessment_records')
+          .select('id, school_id, academic_year, student_id, subject_name, assessment_type')
+          .in('school_id', schoolIds);
+        (existingRows || []).forEach((r: any) => {
+          cloudIdByKey.set(getKey(r), r.id);
+        });
+      } catch {}
+    }
+
+    for (const m of chunk) {
+      const k = getKey(m);
+      const matchedId = cloudIdByKey.get(k);
+      const rowToSave = matchedId ? { ...m, id: matchedId } : m;
+      const { error: rowErr } = await client.from('assessment_records').upsert(rowToSave, {
+        onConflict: 'id',
+      });
+      if (!rowErr) {
+        syncedKeys.add(k);
+      } else {
+        errors.push(`marks: ${rowErr.message}`);
+      }
+    }
+  }
+
+  return { syncedKeys, errors };
+}
+
+async function upsertCoCurricularResilient(
+  client: any,
+  records: any[]
+): Promise<{ syncedKeys: Set<string>; errors: string[] }> {
+  const syncedKeys = new Set<string>();
+  const errors: string[] = [];
+  const getKey = (c: any) => `${c.school_id}_${c.academic_year}_${c.student_id}`;
+
+  const { error } = await client.from('co_curricular_grades').upsert(records, {
+    onConflict: 'school_id,academic_year,student_id',
+  });
+  if (!error) {
+    records.forEach((c) => syncedKeys.add(getKey(c)));
+    return { syncedKeys, errors };
+  }
+
+  const schoolIds = Array.from(new Set(records.map((r) => r.school_id).filter(Boolean)));
+  const cloudIdByKey = new Map<string, string>();
+  if (schoolIds.length > 0) {
+    try {
+      const { data: existingRows } = await client
+        .from('co_curricular_grades')
+        .select('id, school_id, academic_year, student_id')
+        .in('school_id', schoolIds);
+      (existingRows || []).forEach((r: any) => {
+        cloudIdByKey.set(getKey(r), r.id);
+      });
+    } catch {}
+  }
+
+  for (const r of records) {
+    const k = getKey(r);
+    const matchedId = cloudIdByKey.get(k);
+    const rowToSave = matchedId ? { ...r, id: matchedId } : r;
+    const { error: rowErr } = await client.from('co_curricular_grades').upsert(rowToSave, {
+      onConflict: 'id',
+    });
+    if (!rowErr) {
+      syncedKeys.add(k);
+    } else {
+      errors.push(`cocurricular: ${rowErr.message}`);
+    }
+  }
+
+  return { syncedKeys, errors };
 }
 
 function clampVarchar(val: unknown, maxLen: number): string {

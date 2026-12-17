@@ -182,18 +182,53 @@ export default function MarksEntryPage() {
     }
     lastSelectionKeyRef.current = selectionKey;
 
+    const matchingAssessments = activeStudents
+      .map((st) =>
+        state.assessments.find(
+          (a) =>
+            a.school_id === currentSchool?.id &&
+            (a.academic_year === academicYear || !a.academic_year) &&
+            a.student_id === st.id &&
+            a.subject_name === selectedSubject &&
+            a.assessment_type === selectedAssessment
+        )
+      )
+      .filter(Boolean);
+
+    let effectiveAct1Count = standardsCountAct1;
+    let effectiveAct2Count = standardsCountAct2;
+    if (selectionChanged && selectedClass >= 9 && selectedAssessment !== 'SA1' && selectedAssessment !== 'SA2') {
+      const savedWithHSFA = matchingAssessments.find((a) => a?.high_school_fa);
+      const savedC1 = savedWithHSFA?.high_school_fa?.activity_1?.standards?.length;
+      const savedC2 = savedWithHSFA?.high_school_fa?.activity_2?.standards?.length;
+      if (savedC1 && savedC1 >= 2 && savedC1 <= 5 && savedC1 !== standardsCountAct1) {
+        effectiveAct1Count = savedC1;
+        setStandardsCountAct1(savedC1);
+      }
+      if (savedC2 && savedC2 >= 2 && savedC2 <= 5 && savedC2 !== standardsCountAct2) {
+        effectiveAct2Count = savedC2;
+        setStandardsCountAct2(savedC2);
+      }
+    }
+
     const grid: Record<string, any> = {};
     activeStudents.forEach((st) => {
       const existing = state.assessments.find(
         (a) =>
           a.school_id === currentSchool?.id &&
-          a.academic_year === academicYear &&
+          (a.academic_year === academicYear || !a.academic_year) &&
           a.student_id === st.id &&
           a.subject_name === selectedSubject &&
           a.assessment_type === selectedAssessment
       );
 
       if (existing) {
+        const hasTotalNum =
+          existing.total_marks !== undefined &&
+          existing.total_marks !== null &&
+          Number.isFinite(Number(existing.total_marks));
+        const savedTotal = hasTotalNum ? Number(existing.total_marks) : undefined;
+
         const gruha = existing.primary_fa?.gruha_pata ?? '';
         const ghataka = existing.primary_fa?.ghataka_pareekshe ?? '';
         const yojana = existing.primary_fa?.yojana_karya ?? '';
@@ -201,14 +236,17 @@ export default function MarksEntryPage() {
         const bhaga = existing.primary_fa?.bhagavahisuvike ?? '';
         const written = existing.primary_sa?.written ?? '';
         const oral = existing.primary_sa?.oral ?? '';
-        const act1 = existing.high_school_fa?.activity_1?.standards?.map((standard) => standard.marks) ?? [];
-        const act2 = existing.high_school_fa?.activity_2?.standards?.map((standard) => standard.marks) ?? [];
+        const rawAct1 = existing.high_school_fa?.activity_1?.standards?.map((standard) => standard.marks) ?? [];
+        const rawAct2 = existing.high_school_fa?.activity_2?.standards?.map((standard) => standard.marks) ?? [];
+        const act1 = Array.from({ length: effectiveAct1Count }, (_, i) => (rawAct1[i] !== undefined ? rawAct1[i] : ''));
+        const act2 = Array.from({ length: effectiveAct2Count }, (_, i) => (rawAct2[i] !== undefined ? rawAct2[i] : ''));
         const sadhana = existing.high_school_fa?.sadhana_pareekshe ?? '';
         const sa_marks =
-          existing.high_school_sa ??
-          (selectedClass >= 9 && (selectedAssessment === 'SA1' || selectedAssessment === 'SA2')
-            ? existing.total_marks
-            : '');
+          existing.high_school_sa !== undefined && existing.high_school_sa !== null
+            ? Number(existing.high_school_sa)
+            : selectedClass >= 9 && (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') && savedTotal !== undefined
+            ? savedTotal
+            : '';
 
         let raw_total: number | undefined = undefined;
         let converted: number | undefined = undefined;
@@ -218,6 +256,9 @@ export default function MarksEntryPage() {
             if (hasMarksInput(written) || hasMarksInput(oral)) {
               raw_total = (Number(written) || 0) + (Number(oral) || 0);
               converted = Number(((raw_total / 50) * 20).toFixed(1));
+            } else if (savedTotal !== undefined) {
+              converted = savedTotal;
+              raw_total = Number(((savedTotal / 20) * 50).toFixed(1));
             }
           } else {
             if (
@@ -227,6 +268,9 @@ export default function MarksEntryPage() {
             ) {
               raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
               converted = Number(((raw_total / 50) * 15).toFixed(1));
+            } else if (savedTotal !== undefined) {
+              converted = savedTotal;
+              raw_total = Number(((savedTotal / 15) * 50).toFixed(1));
             }
           }
         } else if (selectedClass <= 8) {
@@ -234,6 +278,9 @@ export default function MarksEntryPage() {
             if (hasMarksInput(written) || hasMarksInput(oral)) {
               raw_total = (Number(written) || 0) + (Number(oral) || 0);
               converted = Number(((raw_total / 50) * 30).toFixed(1));
+            } else if (savedTotal !== undefined) {
+              converted = savedTotal;
+              raw_total = Number(((savedTotal / 30) * 50).toFixed(1));
             }
           } else {
             if (
@@ -243,31 +290,70 @@ export default function MarksEntryPage() {
             ) {
               raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
               converted = Number(((raw_total / 50) * 10).toFixed(1));
+            } else if (savedTotal !== undefined) {
+              converted = savedTotal;
+              raw_total = Number(((savedTotal / 10) * 50).toFixed(1));
             }
           }
         } else {
           // High School 9-10
-          if (selectedAssessment !== 'SA1' && selectedAssessment !== 'SA2') {
-            const a1 = (act1 || []).reduce((a: number, b: number) => a + (Number(b) || 0), 0);
-            const a2 = (act2 || []).reduce((a: number, b: number) => a + (Number(b) || 0), 0);
-            raw_total = Number((a1 + a2 + (Number(sadhana) || 0)).toFixed(1));
-            converted = raw_total;
+          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+            if (hasMarksInput(sa_marks)) {
+              raw_total = Number(sa_marks);
+              converted = Number(sa_marks);
+            }
+          } else {
+            const hasHSFAInput = act1.some(hasMarksInput) || act2.some(hasMarksInput) || hasMarksInput(sadhana);
+            if (hasHSFAInput) {
+              const a1 = act1.reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+              const a2 = act2.reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+              raw_total = Number((a1 + a2 + (Number(sadhana) || 0)).toFixed(1));
+              converted = raw_total;
+            } else if (savedTotal !== undefined) {
+              raw_total = savedTotal;
+              converted = savedTotal;
+            }
           }
         }
+
+        const resolvedGrade =
+          existing.grade ||
+          (converted !== undefined
+            ? calculateGrade(
+                converted,
+                selectedClass <= 5
+                  ? selectedAssessment === 'SA1' || selectedAssessment === 'SA2'
+                    ? 20
+                    : 15
+                  : selectedClass <= 8
+                  ? selectedAssessment === 'SA1' || selectedAssessment === 'SA2'
+                    ? 30
+                    : 10
+                  : selectedAssessment === 'SA1' || selectedAssessment === 'SA2'
+                  ? selectedSubject.includes('First Language')
+                    ? 100
+                    : 80
+                  : 50,
+                selectedClass
+              )
+            : undefined);
 
         grid[st.id] = {
           primary_fa: existing.primary_fa,
           primary_sa: existing.primary_sa,
           high_school_fa: existing.high_school_fa,
-          high_school_sa: existing.high_school_sa,
+          high_school_sa: existing.high_school_sa ?? (hasMarksInput(sa_marks) ? Number(sa_marks) : undefined),
           calculatedFA: existing.primary_fa,
           calculatedSA: existing.primary_sa,
           calculatedHSFA: existing.high_school_fa,
-          total_marks: existing.total_marks,
-          raw_total: raw_total ?? existing.primary_fa?.total_raw ?? existing.primary_sa?.total_raw,
-          converted: converted ?? existing.primary_fa?.converted_fa ?? existing.primary_sa?.converted_sa ?? existing.total_marks,
-          total_fa: raw_total ?? existing.high_school_fa?.total_fa,
-          grade: existing.grade,
+          total_marks: savedTotal ?? existing.total_marks,
+          raw_total: raw_total ?? existing.primary_fa?.total_raw ?? existing.primary_sa?.total_raw ?? savedTotal,
+          converted: converted ?? existing.primary_fa?.converted_fa ?? existing.primary_sa?.converted_sa ?? savedTotal,
+          total_fa:
+            selectedClass >= 9 && selectedAssessment !== 'SA1' && selectedAssessment !== 'SA2'
+              ? raw_total ?? existing.high_school_fa?.total_fa ?? savedTotal
+              : existing.high_school_fa?.total_fa,
+          grade: resolvedGrade,
           hasSavedMark: true,
           gruha,
           ghataka,
@@ -302,8 +388,8 @@ export default function MarksEntryPage() {
             grid[st.id] = { sa_marks: '', attendance: '' };
           } else {
             grid[st.id] = {
-              act1: Array(standardsCountAct1).fill(''),
-              act2: Array(standardsCountAct2).fill(''),
+              act1: Array(effectiveAct1Count).fill(''),
+              act2: Array(effectiveAct2Count).fill(''),
               sadhana: '',
               attendance: '',
             };
@@ -314,12 +400,14 @@ export default function MarksEntryPage() {
 
     setMarksGrid(grid);
     if (selectionChanged) {
+      hasUnsavedChangesRef.current = false;
       setHasUnsavedChanges(false);
     }
   }, [selectedClass, selectedSection, selectedSubject, selectedAssessment, academicYear, currentSchool?.id, state.students, state.assessments]);
 
   // Load co-curricular grades for all active students in school
   useEffect(() => {
+    if (hasUnsavedChangesRef.current) return;
     const map: Record<string, { daihika: GradeValue; moulya: GradeValue; kaaryanubhava: GradeValue; kala: GradeValue }> = {};
     schoolActiveStudents.forEach((st) => {
       const existing = state.coCurricular.find(
@@ -336,7 +424,7 @@ export default function MarksEntryPage() {
         map[st.id] = { daihika: 'A', moulya: 'A+', kaaryanubhava: 'A', kala: 'A' };
       }
     });
-    setCoGrades((prev) => ({ ...map, ...prev }));
+    setCoGrades(map);
   }, [academicYear, currentSchool?.id, state.students, state.coCurricular]);
 
   // Handle cell changes for Primary (1-5) and Middle (6-8) FA
@@ -881,6 +969,8 @@ export default function MarksEntryPage() {
       }
 
       if (recordsToSave.length > 0) {
+        hasUnsavedChangesRef.current = false;
+        setHasUnsavedChanges(false);
         await saveAssessmentMarksBatch(recordsToSave);
         setMarksGrid((prev) => {
           const next = { ...prev };
@@ -889,7 +979,6 @@ export default function MarksEntryPage() {
           });
           return next;
         });
-        setHasUnsavedChanges(false);
         setLastSavedTime(new Date().toLocaleTimeString());
       }
 
