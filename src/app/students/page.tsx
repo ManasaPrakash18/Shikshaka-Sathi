@@ -31,6 +31,7 @@ import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { Student, CategoryType } from '@/lib/types';
 import { validateAadhaar, validatePhone, formatDobDDMMYYYY, parseExcelDobDDMMYYYY } from '@/lib/utils/validators';
+import { isSupabaseConfigured, getSupabaseClient } from '@/lib/db/supabaseClient';
 import { printStudentCorrectionCertificate } from '@/lib/pdf/officialPrintTemplates';
 import { downloadPDFDoc, downloadExcelFile } from '@/lib/pdf/documentGenerator';
 import { getStudentName, getFatherName, getSchoolName, sortStudentsAlphabetically } from '@/lib/utils/kannadaNames';
@@ -1597,11 +1598,38 @@ function ExcelImportModal({
     const isRealIdentifier = (val: string) =>
       Boolean(val) && !['0', '-', '--', 'NA', 'N/A', 'NIL', 'NONE', 'NULL'].includes(val);
 
+    let knownStudents: Array<{ admission_no?: string; sats_no?: string; name?: string; dob?: string }> = existingStudents;
+    if (typeof window !== 'undefined' && navigator.onLine && isSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        const { data: cloudRows } = await Promise.race([
+          client
+            .from('students')
+            .select('admission_no, sats_no, name, dob')
+            .eq('school_id', schoolId)
+            .eq('academic_year', academicYear),
+          new Promise<{ data: null }>((resolve) => setTimeout(() => resolve({ data: null }), 3000)),
+        ]);
+        if (Array.isArray(cloudRows) && cloudRows.length > 0) {
+          knownStudents = [...existingStudents, ...cloudRows];
+        }
+      } catch {}
+    }
+
     const existingAdmSet = new Set(
-      existingStudents.map((s) => s.admission_no.trim().toUpperCase()).filter(isRealIdentifier)
+      knownStudents.map((s) => String(s.admission_no || '').trim().toUpperCase()).filter(isRealIdentifier)
     );
     const existingSatsSet = new Set(
-      existingStudents.map((s) => (s.sats_no || '').trim().toUpperCase()).filter(isRealIdentifier)
+      knownStudents.map((s) => String(s.sats_no || '').trim().toUpperCase()).filter(isRealIdentifier)
+    );
+    const existingNameDobSet = new Set(
+      knownStudents
+        .map((s) => {
+          const n = String(s.name || '').trim().toUpperCase();
+          const d = parseExcelDobDDMMYYYY(s.dob)?.isoDate || String(s.dob || '').trim();
+          return n && d ? `${n}|${d}` : '';
+        })
+        .filter(Boolean)
     );
 
     const validList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[] = [];
@@ -1654,10 +1682,12 @@ function ExcelImportModal({
       }
       const admKey = admNo.trim().toUpperCase();
       const satsKey = satsNo.trim().toUpperCase();
+      const nameDobKey = `${name.trim().toUpperCase()}|${parsedDob.isoDate}`;
 
       if (
         (isRealIdentifier(explicitAdmNo.toUpperCase()) && existingAdmSet.has(admKey)) ||
-        (isRealIdentifier(satsKey) && existingSatsSet.has(satsKey))
+        (isRealIdentifier(satsKey) && existingSatsSet.has(satsKey)) ||
+        existingNameDobSet.has(nameDobKey)
       ) {
         dups++;
         return;
@@ -1665,6 +1695,7 @@ function ExcelImportModal({
 
       existingAdmSet.add(admKey);
       if (isRealIdentifier(satsKey)) existingSatsSet.add(satsKey);
+      existingNameDobSet.add(nameDobKey);
 
       const category = normalizeImportedCategory(pickStringCell(row, ['Category', 'Social Category', 'category']));
       const rawAdmissionDate = pickRawCell(row, ['Admission Date', 'DOA', 'admission_date']);

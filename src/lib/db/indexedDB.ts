@@ -100,6 +100,68 @@ export function markRecordDeleted(id: string): void {
   }
 }
 
+function isMeaningfulStudentKey(val?: string | null): boolean {
+  const s = String(val ?? '').trim().toUpperCase();
+  return Boolean(s) && !['0', '-', '--', 'NA', 'N/A', 'NIL', 'NONE', 'NULL'].includes(s);
+}
+
+/**
+ * Deduplicates students within a school & academic year while keeping a single deterministic record.
+ * When `preferFirst` is true (e.g. cloud records prepended first), earlier items win ties.
+ */
+export function deduplicateStudents<T extends Partial<Student>>(
+  students: T[],
+  preferFirst: boolean = false
+): T[] {
+  const result: T[] = [];
+  const keyToIndex = new Map<string, number>();
+
+  for (const st of students) {
+    if (!st) continue;
+    const school = String(st.school_id || '').trim();
+    const year = String(st.academic_year || '').trim();
+    const adm = String(st.admission_no || '').trim().toUpperCase();
+    const sats = String(st.sats_no || '').trim().toUpperCase();
+    const name = String(st.name || '').trim().toUpperCase();
+    const dob = String(st.dob || '').trim();
+
+    const keys: string[] = [];
+    if (st.id) keys.push(`id:${st.id}`);
+    if (isMeaningfulStudentKey(adm)) keys.push(`adm:${school}|${year}|${adm}`);
+    if (isMeaningfulStudentKey(sats)) keys.push(`sats:${school}|${year}|${sats}`);
+    if (name && dob) keys.push(`nd:${school}|${year}|${name}|${dob}`);
+
+    let matchedIdx = -1;
+    for (const k of keys) {
+      const idx = keyToIndex.get(k);
+      if (idx !== undefined) {
+        matchedIdx = idx;
+        break;
+      }
+    }
+
+    if (matchedIdx === -1) {
+      const newIdx = result.length;
+      result.push(st);
+      keys.forEach((k) => keyToIndex.set(k, newIdx));
+    } else if (!preferFirst) {
+      const existing = result[matchedIdx];
+      const tsNew = new Date(st.updated_at || st.created_at || 0).getTime() || 0;
+      const tsOld = new Date(existing.updated_at || existing.created_at || 0).getTime() || 0;
+      const idNew = String(st.id || '');
+      const idOld = String(existing.id || '');
+      if (tsNew > tsOld || (tsNew === tsOld && idNew > idOld)) {
+        result[matchedIdx] = st;
+      }
+      keys.forEach((k) => keyToIndex.set(k, matchedIdx));
+    } else {
+      keys.forEach((k) => keyToIndex.set(k, matchedIdx));
+    }
+  }
+
+  return result;
+}
+
 export function getInitialState(): ERPStorageState {
   // Combine official Karnataka schools & users with full test suite data
   const schoolMap = new Map<string, School>();
@@ -304,13 +366,25 @@ class ERPLocalDB {
             }
           });
 
-          // Merge missing students
+          // Merge missing students and deduplicate local records
           defaultSeed.students.forEach((st) => {
             if (!deletedIds.has(st.id) && !idbState.students.some((existing) => existing.id === st.id)) {
               idbState.students.push(st);
               needsUpdate = true;
             }
           });
+          const dedupedStudents = deduplicateStudents(idbState.students);
+          if (dedupedStudents.length !== idbState.students.length) {
+            const survivingStudentIds = new Set(dedupedStudents.map((s) => s.id));
+            idbState.students = dedupedStudents;
+            idbState.syncQueue = (idbState.syncQueue || []).filter(
+              (op) =>
+                op.entity_type !== 'students' ||
+                op.operation_type === 'DELETE' ||
+                survivingStudentIds.has(op.record_id)
+            );
+            needsUpdate = true;
+          }
 
           // Remove stale/superseded admin rows so browsers don't re-upload old emails to Supabase
           const staleAdminIds = new Set([
@@ -403,6 +477,9 @@ class ERPLocalDB {
       const ls = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (ls) {
         const parsed = JSON.parse(ls);
+        if (Array.isArray(parsed.students)) {
+          parsed.students = deduplicateStudents(parsed.students);
+        }
         this.state = parsed;
         await this.persistState(parsed);
         return this.state!;

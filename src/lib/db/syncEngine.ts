@@ -1,5 +1,5 @@
 import { SyncOperation, SyncState } from '../types';
-import { erpLocalDB, ERPStorageState, getDeletedRecordIds } from './indexedDB';
+import { erpLocalDB, ERPStorageState, getDeletedRecordIds, deduplicateStudents } from './indexedDB';
 import { isSupabaseConfigured, getSupabaseClient } from './supabaseClient';
 import { parseExcelDobDDMMYYYY } from '../utils/validators';
 
@@ -517,7 +517,7 @@ class SyncEngine {
         })(),
         (async () => {
           if (!state.students || state.students.length === 0) return;
-          const studentsToSync = state.students.filter((st) => !isDeleted(st.id));
+          const studentsToSync = deduplicateStudents(state.students.filter((st) => !isDeleted(st.id)));
           if (studentsToSync.length === 0) return;
           const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
           const batchRes = await upsertStudentsResilient(client, formattedStudents);
@@ -991,7 +991,7 @@ class SyncEngine {
             }));
           const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
           const kept = currentState.students.filter((st) => !isDeleted(st.id) && !existingIds.has(st.id));
-          currentState.students = [...normalizedStudents, ...kept];
+          currentState.students = deduplicateStudents([...normalizedStudents, ...kept], true);
           counts.students = normalizedStudents.length;
         }
 

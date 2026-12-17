@@ -19,7 +19,7 @@ import {
   StudentPromotionRecord,
   SyncState,
 } from '../types';
-import { erpLocalDB, ERPStorageState, getInitialState, markRecordDeleted } from '../db/indexedDB';
+import { erpLocalDB, ERPStorageState, getInitialState, markRecordDeleted, deduplicateStudents } from '../db/indexedDB';
 import { syncEngine, SyncEngineStatus } from '../db/syncEngine';
 import { isSupabaseConfigured, getSupabaseClient } from '../db/supabaseClient';
 
@@ -336,14 +336,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       updated_at: isoNow,
     }));
 
-    const nextState = await erpLocalDB.updateState((prev) => ({
-      ...prev,
-      students: [...created, ...prev.students],
-    }));
+    let actuallyAdded: Student[] = [];
+    const nextState = await erpLocalDB.updateState((prev) => {
+      const existingBeforeIds = new Set(prev.students.map((s) => s.id));
+      const merged = deduplicateStudents([...prev.students, ...created], true);
+      actuallyAdded = merged.filter((s) => !existingBeforeIds.has(s.id));
+      return {
+        ...prev,
+        students: merged,
+      };
+    });
     setState(nextState);
 
+    if (actuallyAdded.length === 0) {
+      return 0;
+    }
+
     await syncEngine.enqueueOperations(
-      created.map((st) => ({
+      actuallyAdded.map((st) => ({
         idempotency_key: `import_student_${st.id}`,
         school_id: st.school_id,
         user_id: 'school_admin',
@@ -362,7 +372,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       } catch {}
     }
 
-    return created.length;
+    return actuallyAdded.length;
   };
 
   // 4. STUDENT PROMOTION WORKFLOW
