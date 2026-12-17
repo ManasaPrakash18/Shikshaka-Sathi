@@ -442,6 +442,9 @@ class SyncEngine {
                   const { error } = await client.from(tableName).upsert(payload, upsertOptions);
                   res.error = error;
                 } else if (op.operation_type === 'DELETE') {
+                  if (tableName === 'users') {
+                    await client.from('faculty_assignments').delete().eq('faculty_id', op.record_id);
+                  }
                   const { error } = await client.from(tableName).delete().eq('id', op.record_id);
                   res.error = error;
                 }
@@ -1091,7 +1094,7 @@ class SyncEngine {
           counts.schools = schoolsData.length;
         }
 
-        // 2. Users
+        // 2. Users (prune cloud-deleted users within active scope while keeping pending local creations/updates)
         const { data: rawUsersData, error: uErr } = usersRes;
         if (!uErr && rawUsersData && rawUsersData.length > 0) {
           const usersData = rawUsersData.filter(
@@ -1105,14 +1108,45 @@ class SyncEngine {
               u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
               (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
           );
-          const existingIds = new Set(usersData.map((u: any) => u.id));
-          const kept = currentState.users.filter(
-            (u) =>
-              !isDeleted(u.id) &&
-              !existingIds.has(u.id) &&
-              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          const pendingUserUpsertIds = new Set(
+            (currentState.syncQueue || [])
+              .filter(
+                (op) =>
+                  (op.status === 'PENDING' || op.status === 'FAILED') &&
+                  op.entity_type === 'faculty' &&
+                  (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+              )
+              .map((op) => op.record_id)
           );
+          const existingIds = new Set(usersData.map((u: any) => u.id));
+          const kept: typeof currentState.users = [];
+          const removedUserIds = new Set<string>();
+
+          for (const u of currentState.users) {
+            if (
+              isDeleted(u.id) ||
+              (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() !== 'manasac399@gmail.com')
+            ) {
+              removedUserIds.add(u.id);
+              continue;
+            }
+            if (existingIds.has(u.id)) {
+              continue;
+            }
+            const inSyncedScope = !activeSchoolId || u.school_id === activeSchoolId;
+            if (!inSyncedScope || pendingUserUpsertIds.has(u.id) || (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() === 'manasac399@gmail.com')) {
+              kept.push(u);
+            } else {
+              removedUserIds.add(u.id);
+            }
+          }
+
           currentState.users = [...usersData, ...kept];
+          if (removedUserIds.size > 0) {
+            currentState.facultyAssignments = (currentState.facultyAssignments || []).filter(
+              (fa) => !removedUserIds.has(fa.faculty_id)
+            );
+          }
           counts.users = usersData.length;
         }
 

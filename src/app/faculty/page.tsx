@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { getDeletedRecordIds } from '@/lib/db/indexedDB';
 import { User } from '@/lib/types';
 import { validatePhone, validateEmail } from '@/lib/utils/validators';
 import { getUserName, getSchoolName, toKannadaText } from '@/lib/utils/kannadaNames';
@@ -48,7 +49,8 @@ export default function CombinedFacultyPage() {
     designation: 'Teacher' as 'Teacher' | 'Headmaster' | 'Senior Teacher' | 'Physical Education Teacher' | 'Special Teacher',
   });
 
-  const schoolFaculty = state.users.filter((u) => u.school_id === currentSchool?.id);
+  const deletedIds = getDeletedRecordIds();
+  const schoolFaculty = state.users.filter((u) => u.school_id === currentSchool?.id && !deletedIds.has(u.id));
 
   const filteredFaculty = schoolFaculty.filter(
     (f) =>

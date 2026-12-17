@@ -935,7 +935,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       ...userData,
       id: `user_${Date.now()}`,
       status: 'ACTIVE',
-      activation_token: `token_${Math.random().toString(36).substring(2, 10)}`,
+      activation_token: userData.activation_token || `token_${Math.random().toString(36).substring(2, 10)}`,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -945,22 +945,52 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       users: [...prev.users, newUser],
     }));
 
+    await syncEngine.enqueueOperation({
+      idempotency_key: `create_faculty_${newUser.id}`,
+      school_id: newUser.school_id || '',
+      user_id: 'school_admin',
+      entity_type: 'faculty',
+      record_id: newUser.id,
+      operation_type: 'CREATE',
+      data: newUser,
+    });
+
     return newUser;
   };
 
   const toggleFacultyStatus = async (userId: string, newStatus: 'ACTIVE' | 'REVOKED') => {
+    let updatedUser: User | undefined;
     await persistAndNotify((prev) => ({
       ...prev,
-      users: prev.users.map((u) => (u.id === userId ? { ...u, status: newStatus } : u)),
+      users: prev.users.map((u) => {
+        if (u.id === userId) {
+          updatedUser = { ...u, status: newStatus, updated_at: new Date().toISOString() };
+          return updatedUser;
+        }
+        return u;
+      }),
     }));
+
+    if (updatedUser) {
+      await syncEngine.enqueueOperation({
+        idempotency_key: `update_faculty_${userId}_${Date.now()}`,
+        school_id: updatedUser.school_id || '',
+        user_id: 'school_admin',
+        entity_type: 'faculty',
+        record_id: userId,
+        operation_type: 'UPDATE',
+        data: updatedUser,
+      });
+    }
   };
 
   const deleteFacultyUser = async (userId: string): Promise<void> => {
-    const existing = state.users.find((u) => u.id === userId);
+    const latest = await erpLocalDB.loadState();
+    const existing = latest.users.find((u) => u.id === userId);
     if (!existing) return;
 
     markRecordDeleted(userId);
-    state.facultyAssignments
+    latest.facultyAssignments
       .filter((fa) => fa.faculty_id === userId)
       .forEach((fa) => markRecordDeleted(fa.id));
 
@@ -968,27 +998,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       users: prev.users.filter((u) => u.id !== userId),
       facultyAssignments: prev.facultyAssignments.filter((fa) => fa.faculty_id !== userId),
+      syncQueue: (prev.syncQueue || []).filter(
+        (op) =>
+          !(
+            op.entity_type === 'faculty' &&
+            op.record_id === userId &&
+            op.operation_type !== 'DELETE'
+          )
+      ),
     }));
 
+    let deletedOnCloud = false;
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseClient();
       if (supabase) {
         try {
           await supabase.from('faculty_assignments').delete().eq('faculty_id', userId);
-          await supabase.from('users').delete().eq('id', userId);
+          const { error } = await supabase.from('users').delete().eq('id', userId);
+          if (!error) {
+            deletedOnCloud = true;
+          } else {
+            console.warn('Cloud delete faculty notice:', error.message);
+          }
         } catch {}
       }
     }
 
-    await syncEngine.enqueueOperation({
-      idempotency_key: `delete_faculty_${userId}_${Date.now()}`,
-      school_id: existing.school_id || '',
-      user_id: 'school_admin',
-      entity_type: 'faculty',
-      record_id: userId,
-      operation_type: 'DELETE',
-      data: { id: userId },
-    });
+    if (!deletedOnCloud) {
+      await syncEngine.enqueueOperation({
+        idempotency_key: `delete_faculty_${userId}_${Date.now()}`,
+        school_id: existing.school_id || '',
+        user_id: 'school_admin',
+        entity_type: 'faculty',
+        record_id: userId,
+        operation_type: 'DELETE',
+        data: { id: userId },
+      });
+    }
   };
 
   // 13. SYNC & BACKUP CONTROLS

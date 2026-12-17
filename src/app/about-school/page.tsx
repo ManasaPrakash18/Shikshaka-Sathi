@@ -18,6 +18,7 @@ import { ConstructionWork, SchoolAchievement } from '@/lib/types';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { getDeletedRecordIds } from '@/lib/db/indexedDB';
 import { getSchoolName, getHMName, getLocationName, getUserName, getSubjectName, toKannadaText } from '@/lib/utils/kannadaNames';
 import { transliterateToKannada } from '@/lib/utils/kannadaTransliteration';
 
@@ -158,8 +159,9 @@ export default function AboutSchoolPage() {
     academic_year: academicYear,
   });
 
-  // Faculty table for current school
-  const workingFaculty = state.users.filter((u) => u.school_id === currentSchool?.id);
+  // Faculty table for current school (exclude any locally deleted faculty IDs)
+  const deletedIds = getDeletedRecordIds();
+  const workingFaculty = state.users.filter((u) => u.school_id === currentSchool?.id && !deletedIds.has(u.id));
 
   // Group and sort items by academic year from latest to oldest
   const groupAndSortByYear = <T extends { academic_year?: string; date?: string; school_id?: string }>(items: T[]) => {
