@@ -149,12 +149,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
 
     let lastPullMs = 0;
-    const syncDownNow = () => {
+    const CORE_SYNC_TABLES = ['schools', 'users', 'students', 'assessment_records', 'co_curricular_grades', 'former_students'];
+    const syncDownNow = (tables?: string[] | Event) => {
       if (typeof window === 'undefined' || !navigator.onLine) return;
-      const now = Date.now();
-      if (now - lastPullMs < 2000) return;
-      lastPullMs = now;
-      syncEngine.pullCloudDataToLocal().then(async (res) => {
+      const selectiveTables = Array.isArray(tables) && tables.length > 0 ? tables : undefined;
+      if (!selectiveTables) {
+        const now = Date.now();
+        if (now - lastPullMs < 2000) return;
+        lastPullMs = now;
+      }
+      syncEngine.pullCloudDataToLocal({ tables: selectiveTables || CORE_SYNC_TABLES }).then(async (res) => {
         if (res.success) {
           const fresh = await erpLocalDB.loadState();
           setState(fresh);
@@ -163,7 +167,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
 
     // Fast periodic pull every 10s + instant pull on tab focus / visibility + Supabase Realtime subscription
-    const intervalTimer = setInterval(syncDownNow, 10000);
+    const intervalTimer = setInterval(() => syncDownNow(), 10000);
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         syncDownNow();

@@ -23,6 +23,16 @@ export interface WritePermissionCheckResult {
   details?: string | null;
 }
 
+function getActiveSchoolScope(): { role: string | null; schoolId: string | null } {
+  if (typeof window === 'undefined') return { role: null, schoolId: null };
+  const role = sessionStorage.getItem('erp_active_role') || localStorage.getItem('erp_active_role');
+  const schoolId = sessionStorage.getItem('erp_active_school') || localStorage.getItem('erp_active_school');
+  if (role === 'PLATFORM_ADMIN' || !schoolId) {
+    return { role, schoolId: null };
+  }
+  return { role, schoolId };
+}
+
 class SyncEngine {
   private isSimulatedOffline: boolean = false;
   private syncState: SyncState = 'SAVED_LOCAL';
@@ -40,13 +50,6 @@ class SyncEngine {
       window.addEventListener('online', () => this.handleNetworkChange());
       window.addEventListener('offline', () => this.handleNetworkChange());
       this.lastSyncTime = localStorage.getItem('last_sync_timestamp') || new Date().toISOString();
-
-      // Immediate startup full push + pull when online so local-only records reach cloud right away
-      setTimeout(() => {
-        if (this.getStatus().isOnline && isSupabaseConfigured()) {
-          this.triggerAutoSync({ fullPush: true });
-        }
-      }, 150);
 
       // Periodic background sync heartbeat (every 10s) to flush any pending/failed queue items
       setInterval(() => {
@@ -101,7 +104,7 @@ class SyncEngine {
     }
   }
 
-  public scheduleAutoSync(delayMs: number = 150) {
+  public scheduleAutoSync(delayMs: number = 40) {
     if (typeof window === 'undefined') return;
     if (this.autoSyncTimer) clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = setTimeout(() => {
@@ -129,7 +132,7 @@ class SyncEngine {
     }));
 
     if (this.getStatus().isOnline && isSupabaseConfigured()) {
-      this.scheduleAutoSync(100);
+      this.scheduleAutoSync(25);
     } else {
       this.syncState = 'WAITING_INTERNET';
       this.notify();
@@ -475,16 +478,14 @@ class SyncEngine {
           }));
         }
 
-        // Run full push only on startup or explicit manual sync (avoids slow 14-table re-uploads on every tiny edit)
+        // Run full push + pull only on initial startup or explicit manual sync
+        // Incremental saves push ONLY the pending queue batch in parallel without blocking on 11 SELECT * pulls
         if (shouldFullPush) {
           const pushRes = await this.pushAllLocalDataToCloud();
           this.hasInitialFullPushDone = true;
           if (!pushRes.success) {
             errors.push(pushRes.message);
           }
-        }
-
-        if (pendingOps.length > 0 || shouldFullPush) {
           try {
             await this.pullCloudDataToLocal();
           } catch (pullErr: any) {
@@ -557,13 +558,17 @@ class SyncEngine {
       );
       const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
 
+      const { schoolId: activeSchoolId } = getActiveSchoolScope();
+      const matchesSchoolScope = (recSchoolId?: string | null) => !activeSchoolId || recSchoolId === activeSchoolId;
+
       // Phase 1 (Parallel): Core entities — schools, users, students
       onProgress?.('Uploading core school, faculty & student records in parallel...');
       await Promise.all([
         (async () => {
-          if (!state.schools || state.schools.length === 0) return;
+          const scopedSchools = (state.schools || []).filter((s) => matchesSchoolScope(s.id));
+          if (scopedSchools.length === 0) return;
           const { error } = await client.from('schools').upsert(
-            state.schools.map((s) => ({
+            scopedSchools.map((s) => ({
               id: s.id,
               udise: s.udise,
               name: s.name,
@@ -586,13 +591,14 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`schools: ${error.message}`);
-          else counts.schools = state.schools.length;
+          else counts.schools = scopedSchools.length;
         })(),
         (async () => {
           if (!state.users || state.users.length === 0) return;
           const usersToSync = state.users.filter(
             (u) =>
               !isDeleted(u.id) &&
+              (!activeSchoolId || u.school_id === activeSchoolId) &&
               u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
               u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
               u.id !== 'a0000000-0000-0000-0000-000000000001' &&
@@ -610,7 +616,9 @@ class SyncEngine {
         })(),
         (async () => {
           if (!state.students || state.students.length === 0) return;
-          const studentsToSync = deduplicateStudents(state.students.filter((st) => !isDeleted(st.id)));
+          const studentsToSync = deduplicateStudents(
+            state.students.filter((st) => !isDeleted(st.id) && matchesSchoolScope(st.school_id))
+          );
           if (studentsToSync.length === 0) return;
           const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
           const batchRes = await upsertStudentsResilient(client, formattedStudents);
@@ -625,8 +633,9 @@ class SyncEngine {
       onProgress?.('Uploading assessments, certificates & logs in parallel...');
       await Promise.all([
         (async () => {
-          if (!state.assessments || state.assessments.length === 0) return;
-          const formattedMarks = state.assessments.map((a) => formatForSupabase('assessment_records', a));
+          const scopedAssessments = (state.assessments || []).filter((a) => matchesSchoolScope(a.school_id));
+          if (scopedAssessments.length === 0) return;
+          const formattedMarks = scopedAssessments.map((a) => formatForSupabase('assessment_records', a));
           const dedupedMarks: any[] = [];
           const seenMarkKeys = new Set<string>();
           for (const m of formattedMarks) {
@@ -652,9 +661,10 @@ class SyncEngine {
           else counts.assessments = dedupedMarks.length;
         })(),
         (async () => {
-          if (!state.coCurricular || state.coCurricular.length === 0) return;
+          const scopedCC = (state.coCurricular || []).filter((c) => matchesSchoolScope(c.school_id));
+          if (scopedCC.length === 0) return;
           const { error } = await client.from('co_curricular_grades').upsert(
-            state.coCurricular.map((c) => ({
+            scopedCC.map((c) => ({
               id: c.id,
               school_id: c.school_id,
               student_id: c.student_id,
@@ -665,14 +675,16 @@ class SyncEngine {
               kaaryanubhava: c.kaaryanubhava || 'A',
               kala: c.kala || 'A',
               updated_by: c.updated_by || null,
-            }))
+            })),
+            { onConflict: 'school_id,academic_year,student_id' }
           );
           if (error) syncErrors.push(`co_curricular_grades: ${error.message}`);
-          else counts.coCurricular = state.coCurricular.length;
+          else counts.coCurricular = scopedCC.length;
         })(),
         (async () => {
-          if (!state.calendarEvents || state.calendarEvents.length === 0) return;
-          const calPayload = state.calendarEvents.map((ev) => ({
+          const scopedCal = (state.calendarEvents || []).filter((ev) => matchesSchoolScope(ev.school_id));
+          if (scopedCal.length === 0) return;
+          const calPayload = scopedCal.map((ev) => ({
             id: ev.id,
             school_id: ev.school_id,
             academic_year: ev.academic_year,
@@ -692,12 +704,13 @@ class SyncEngine {
             error = fallback.error;
           }
           if (error) syncErrors.push(`calendar_events: ${error.message}`);
-          else counts.calendarEvents = state.calendarEvents.length;
+          else counts.calendarEvents = scopedCal.length;
         })(),
         (async () => {
-          if (!state.studentAuditLogs || state.studentAuditLogs.length === 0) return;
+          const scopedLogs = (state.studentAuditLogs || []).filter((log) => matchesSchoolScope(log.school_id));
+          if (scopedLogs.length === 0) return;
           const { error } = await client.from('student_audit_logs').upsert(
-            state.studentAuditLogs.map((log) => ({
+            scopedLogs.map((log) => ({
               id: log.id,
               student_id: log.student_id,
               school_id: log.school_id,
@@ -714,12 +727,13 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`student_audit_logs: ${error.message}`);
-          else counts.studentAuditLogs = state.studentAuditLogs.length;
+          else counts.studentAuditLogs = scopedLogs.length;
         })(),
         (async () => {
-          if (!state.formerStudents || state.formerStudents.length === 0) return;
+          const scopedFS = (state.formerStudents || []).filter((fs) => matchesSchoolScope(fs.school_id));
+          if (scopedFS.length === 0) return;
           const { error } = await client.from('former_students').upsert(
-            state.formerStudents.map((fs) => ({
+            scopedFS.map((fs) => ({
               id: fs.id,
               school_id: fs.school_id,
               student_id: fs.student_id,
@@ -735,12 +749,13 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`former_students: ${error.message}`);
-          else counts.formerStudents = state.formerStudents.length;
+          else counts.formerStudents = scopedFS.length;
         })(),
         (async () => {
-          if (!state.achievements || state.achievements.length === 0) return;
+          const scopedAch = (state.achievements || []).filter((a) => matchesSchoolScope(a.school_id));
+          if (scopedAch.length === 0) return;
           const { error } = await client.from('school_achievements').upsert(
-            state.achievements.map((a) => ({
+            scopedAch.map((a) => ({
               id: a.id,
               school_id: a.school_id,
               academic_year: a.academic_year,
@@ -757,12 +772,13 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`school_achievements: ${error.message}`);
-          else counts.achievements = state.achievements.length;
+          else counts.achievements = scopedAch.length;
         })(),
         (async () => {
-          if (!state.transferCertificates || state.transferCertificates.length === 0) return;
-          const tcMap = new Map<string, typeof state.transferCertificates[0]>();
-          for (const tc of state.transferCertificates) {
+          const scopedTCs = (state.transferCertificates || []).filter((tc) => matchesSchoolScope(tc.school_id));
+          if (scopedTCs.length === 0) return;
+          const tcMap = new Map<string, typeof scopedTCs[0]>();
+          for (const tc of scopedTCs) {
             const tcKey = tc.tc_no?.trim() || `TC_${tc.id}`;
             tcMap.set(tcKey, { ...tc, tc_no: tcKey });
           }
@@ -797,9 +813,10 @@ class SyncEngine {
           }
         })(),
         (async () => {
-          if (!state.studyCertificates || state.studyCertificates.length === 0) return;
-          const certMap = new Map<string, typeof state.studyCertificates[0]>();
-          for (const sc of state.studyCertificates) {
+          const scopedSCs = (state.studyCertificates || []).filter((sc) => matchesSchoolScope(sc.school_id));
+          if (scopedSCs.length === 0) return;
+          const certMap = new Map<string, typeof scopedSCs[0]>();
+          for (const sc of scopedSCs) {
             const certKey = sc.certificate_no?.trim() || `SC_${sc.id}`;
             certMap.set(certKey, { ...sc, certificate_no: certKey });
           }
@@ -826,9 +843,10 @@ class SyncEngine {
           else counts.studyCertificates = deduplicatedCerts.length;
         })(),
         (async () => {
-          if (!state.constructionWorks || state.constructionWorks.length === 0) return;
+          const scopedCW = (state.constructionWorks || []).filter((cw) => matchesSchoolScope(cw.school_id));
+          if (scopedCW.length === 0) return;
           const { error } = await client.from('construction_works').upsert(
-            state.constructionWorks.map((cw) => ({
+            scopedCW.map((cw) => ({
               id: cw.id,
               school_id: cw.school_id,
               academic_year: cw.academic_year,
@@ -842,12 +860,13 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`construction_works: ${error.message}`);
-          else counts.constructionWorks = state.constructionWorks.length;
+          else counts.constructionWorks = scopedCW.length;
         })(),
         (async () => {
-          if (!state.sdmcMeetings || state.sdmcMeetings.length === 0) return;
+          const scopedSDMC = (state.sdmcMeetings || []).filter((sm) => matchesSchoolScope(sm.school_id));
+          if (scopedSDMC.length === 0) return;
           const { error } = await client.from('sdmc_meetings').upsert(
-            state.sdmcMeetings.map((sm) => ({
+            scopedSDMC.map((sm) => ({
               id: sm.id,
               school_id: sm.school_id,
               academic_year: sm.academic_year,
@@ -863,12 +882,13 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`sdmc_meetings: ${error.message}`);
-          else counts.sdmcMeetings = state.sdmcMeetings.length;
+          else counts.sdmcMeetings = scopedSDMC.length;
         })(),
         (async () => {
-          if (!state.gallery || state.gallery.length === 0) return;
+          const scopedGallery = (state.gallery || []).filter((g: any) => matchesSchoolScope(g.school_id));
+          if (scopedGallery.length === 0) return;
           const { error } = await client.from('school_gallery').upsert(
-            state.gallery.map((g: any) => ({
+            scopedGallery.map((g: any) => ({
               id: g.id,
               school_id: g.school_id,
               academic_year: g.academic_year,
@@ -881,7 +901,7 @@ class SyncEngine {
             }))
           );
           if (error) syncErrors.push(`school_gallery: ${error.message}`);
-          else counts.gallery = state.gallery.length;
+          else counts.gallery = scopedGallery.length;
         })(),
       ]);
 
@@ -931,28 +951,39 @@ class SyncEngine {
     }
   }
 
-  public subscribeRealtime(onRemoteChange: () => void): () => void {
+  public subscribeRealtime(onRemoteChange: (tables?: string[]) => void): () => void {
     if (typeof window === 'undefined' || !isSupabaseConfigured()) {
       return () => {};
     }
 
     const client = getSupabaseClient();
     let debounceTimer: any = null;
-    const triggerDebounced = () => {
+    const changedTables = new Set<string>();
+    const triggerDebounced = (tableName: string) => {
+      changedTables.add(tableName);
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        onRemoteChange();
-      }, 600);
+        const list = Array.from(changedTables);
+        changedTables.clear();
+        onRemoteChange(list);
+      }, 200);
     };
 
     try {
       const channel = client
         .channel(`erp_realtime_${Math.random().toString(36).substring(2, 8)}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerDebounced)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'assessment_records' }, triggerDebounced)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, triggerDebounced)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'former_students' }, triggerDebounced)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'schools' }, triggerDebounced)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => triggerDebounced('students'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'assessment_records' }, () =>
+          triggerDebounced('assessment_records')
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'co_curricular_grades' }, () =>
+          triggerDebounced('co_curricular_grades')
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, () => triggerDebounced('users'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'former_students' }, () =>
+          triggerDebounced('former_students')
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'schools' }, () => triggerDebounced('schools'))
         .subscribe();
 
       return () => {
@@ -965,10 +996,10 @@ class SyncEngine {
   }
 
   /**
-   * Pulls data from Cloud down into local storage state.
+   * Pulls data from Cloud down into local storage state (supports school scoping and selective tables).
    */
   public async pullCloudDataToLocal(
-    onProgress?: (msg: string) => void
+    optionsOrProgress?: ((msg: string) => void) | { onProgress?: (msg: string) => void; tables?: string[] }
   ): Promise<{ success: boolean; message: string; counts: Record<string, number> }> {
     if (!isSupabaseConfigured()) {
       return {
@@ -978,7 +1009,24 @@ class SyncEngine {
       };
     }
 
-    if (this.activePullPromise) return this.activePullPromise;
+    const onProgress =
+      typeof optionsOrProgress === 'function' ? optionsOrProgress : optionsOrProgress?.onProgress;
+    const requestedTables =
+      typeof optionsOrProgress === 'object' && optionsOrProgress?.tables?.length
+        ? new Set(optionsOrProgress.tables)
+        : null;
+    const shouldPull = (tbl: string) => !requestedTables || requestedTables.has(tbl);
+
+    if (this.activePullPromise && !requestedTables) return this.activePullPromise;
+
+    const { schoolId: activeSchoolId } = getActiveSchoolScope();
+    const skippedRes = Promise.resolve({ data: null, error: null } as { data: any[] | null; error: any });
+    const scopedSelect = (table: string, schoolCol = 'school_id') => {
+      if (!shouldPull(table)) return skippedRes;
+      const client = getSupabaseClient();
+      const q = client.from(table).select('*');
+      return activeSchoolId ? q.eq(schoolCol, activeSchoolId) : q;
+    };
 
     const runPull = async (): Promise<{ success: boolean; message: string; counts: Record<string, number> }> => {
       const client = getSupabaseClient();
@@ -999,17 +1047,17 @@ class SyncEngine {
         logRes,
         achRes,
       ] = await Promise.all([
-        client.from('schools').select('*'),
-        client.from('users').select('*'),
-        fetchAllCloudStudents(client),
-        client.from('assessment_records').select('*'),
-        client.from('co_curricular_grades').select('*'),
-        client.from('former_students').select('*'),
-        client.from('transfer_certificates').select('*'),
-        client.from('study_certificates').select('*'),
-        client.from('academic_calendar_events').select('*'),
-        client.from('student_audit_logs').select('*'),
-        client.from('school_achievements').select('*'),
+        scopedSelect('schools', 'id'),
+        scopedSelect('users', 'school_id'),
+        shouldPull('students') ? fetchAllCloudStudents(client, activeSchoolId) : skippedRes,
+        scopedSelect('assessment_records'),
+        scopedSelect('co_curricular_grades'),
+        scopedSelect('former_students'),
+        scopedSelect('transfer_certificates'),
+        scopedSelect('study_certificates'),
+        scopedSelect('academic_calendar_events'),
+        scopedSelect('student_audit_logs'),
+        scopedSelect('school_achievements'),
       ]);
 
       await erpLocalDB.updateState((latestState) => {
@@ -1219,21 +1267,28 @@ class SyncEngine {
       }
     };
 
-    this.activePullPromise = runPull();
-    return this.activePullPromise;
+    if (!requestedTables) {
+      this.activePullPromise = runPull();
+      return this.activePullPromise;
+    }
+    return runPull();
   }
 }
 
-async function fetchAllCloudStudents(client: any): Promise<{ data: any[] | null; error: any }> {
+async function fetchAllCloudStudents(
+  client: any,
+  schoolId?: string | null
+): Promise<{ data: any[] | null; error: any }> {
   const allRows: any[] = [];
   const pageSize = 1000;
   let from = 0;
 
   while (true) {
-    const { data, error } = await client
-      .from('students')
-      .select('*')
-      .range(from, from + pageSize - 1);
+    let query = client.from('students').select('*');
+    if (schoolId) {
+      query = query.eq('school_id', schoolId);
+    }
+    const { data, error } = await query.range(from, from + pageSize - 1);
 
     if (error) return { data: null, error };
     if (!data || data.length === 0) break;
