@@ -948,13 +948,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     let persistedUser: User = newUser;
     await persistAndNotify((prev) => {
-      const nextUsers = deduplicateUsers([...prev.users, newUser]);
+      const nextUsers = deduplicateUsers([...(prev.users || []), newUser]);
       const matched = nextUsers.find(
         (u) =>
           u.id === newUser.id ||
           (u.school_id === newUser.school_id &&
             u.role === newUser.role &&
-            u.name.trim().toUpperCase() === newUser.name.trim().toUpperCase() &&
+            String(u.name || '').trim().toUpperCase() === String(newUser.name || '').trim().toUpperCase() &&
             String(u.phone || '').replace(/\D/g, '').slice(-10) ===
               String(newUser.phone || '').replace(/\D/g, '').slice(-10))
       );
@@ -965,15 +965,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
-    await syncEngine.enqueueOperation({
-      idempotency_key: `create_faculty_${persistedUser.id}`,
-      school_id: persistedUser.school_id || '',
-      user_id: 'school_admin',
-      entity_type: 'faculty',
-      record_id: persistedUser.id,
-      operation_type: 'CREATE',
-      data: persistedUser,
-    });
+    try {
+      await syncEngine.enqueueOperation({
+        idempotency_key: `create_faculty_${persistedUser.id}`,
+        school_id: persistedUser.school_id || '',
+        user_id: 'school_admin',
+        entity_type: 'faculty',
+        record_id: persistedUser.id,
+        operation_type: 'CREATE',
+        data: persistedUser,
+      });
+    } catch (err) {
+      console.warn('Could not enqueue faculty creation sync operation:', err);
+    }
 
     return persistedUser;
   };

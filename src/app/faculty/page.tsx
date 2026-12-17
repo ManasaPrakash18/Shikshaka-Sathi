@@ -40,6 +40,7 @@ export default function CombinedFacultyPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [isAddingFaculty, setIsAddingFaculty] = useState(false);
+  const [addFormError, setAddFormError] = useState('');
 
   // Form state for adding faculty (name, role/designation, phone, email)
   const [form, setForm] = useState({
@@ -57,32 +58,47 @@ export default function CombinedFacultyPage() {
 
   const filteredFaculty = schoolFaculty.filter(
     (f) =>
-      f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(f.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (f.name_kannada && f.name_kannada.includes(searchQuery)) ||
-      f.phone.includes(searchQuery) ||
+      String(f.phone || '').includes(searchQuery) ||
       (f.email && f.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (f.designation && f.designation.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentSchool || isAddingFaculty) return;
+    if (isAddingFaculty) return;
+    setAddFormError('');
+
+    const targetSchoolId = currentSchool?.id || currentUser?.school_id;
+    if (!targetSchoolId) {
+      const msg =
+        language === 'kn'
+          ? 'ಶಾಲೆಯ ವಿವರಗಳು ಲೋಡ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಪುಟವನ್ನು ರಿಫ್ರೆಶ್ ಮಾಡಿ.'
+          : 'Active school details could not be loaded. Please refresh and try again.';
+      setAddFormError(msg);
+      return;
+    }
 
     if (!form.name.trim() || !form.name_kannada.trim() || !form.phone.trim()) {
-      alert('Faculty name in English and Kannada and phone number are required.');
+      setAddFormError(
+        language === 'kn'
+          ? 'ಇಂಗ್ಲಿಷ್ ಮತ್ತು ಕನ್ನಡದಲ್ಲಿ ಬೋಧಕರ ಹೆಸರು ಹಾಗೂ ದೂರವಾಣಿ ಸಂಖ್ಯೆ ಕಡ್ಡಾಯವಾಗಿದೆ.'
+          : 'Faculty name in English and Kannada and phone number are required.'
+      );
       return;
     }
 
     const phoneVal = validatePhone(form.phone);
     if (!phoneVal.isValid) {
-      alert(phoneVal.error || 'Phone number must have exactly 10 digits.');
+      setAddFormError(phoneVal.error || 'Phone number must have exactly 10 digits.');
       return;
     }
 
     if (form.email.trim()) {
       const emailVal = validateEmail(form.email);
       if (!emailVal.isValid) {
-        alert(emailVal.error || 'Please enter a valid official email address.');
+        setAddFormError(emailVal.error || 'Please enter a valid official email address.');
         return;
       }
     }
@@ -93,12 +109,12 @@ export default function CombinedFacultyPage() {
     const duplicateExists = schoolFaculty.some(
       (f) =>
         (f.role === targetRole &&
-          f.name.trim().toUpperCase() === form.name.trim().toUpperCase() &&
+          String(f.name || '').trim().toUpperCase() === form.name.trim().toUpperCase() &&
           String(f.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone) ||
-        (cleanEmail && f.email && f.email.trim().toLowerCase() === cleanEmail)
+        (cleanEmail && f.email && String(f.email).trim().toLowerCase() === cleanEmail)
     );
     if (duplicateExists) {
-      alert(
+      setAddFormError(
         language === 'kn'
           ? 'ಈ ಬೋಧಕ ಸಿಬ್ಬಂದಿ (ಅಥವಾ ಇಮೇಲ್) ಈಗಾಗಲೇ ಶಾಲೆಯಲ್ಲಿ ನೋಂದಾಯಿಸಲಾಗಿದೆ.'
           : 'A faculty member with this email or name and phone number already exists in this school.'
@@ -112,11 +128,11 @@ export default function CombinedFacultyPage() {
       const expiryDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
       const createdUser = await addFacultyUser({
-        school_id: currentSchool.id,
+        school_id: targetSchoolId,
         role: targetRole,
         name: form.name.trim(),
         name_kannada: form.name_kannada.trim(),
-        email: form.email.trim() || `${form.name.toLowerCase().replace(/\s+/g, '.')}@school.edu.in`,
+        email: form.email.trim() || `${form.name.trim().toLowerCase().replace(/\s+/g, '.')}@school.edu.in`,
         phone: form.phone.trim(),
         designation: form.designation,
         status: 'ACTIVE',
@@ -125,6 +141,7 @@ export default function CombinedFacultyPage() {
       });
 
       setAddModalOpen(false);
+      setAddFormError('');
       setForm({
         name: '',
         name_kannada: '',
@@ -136,6 +153,8 @@ export default function CombinedFacultyPage() {
       // Automatically prompt to share personal activation link
       setSelectedUser(createdUser);
       setInviteModalOpen(true);
+    } catch (err: any) {
+      setAddFormError(err?.message || 'Failed to save faculty member. Please try again.');
     } finally {
       setIsAddingFaculty(false);
     }
@@ -242,7 +261,10 @@ export default function CombinedFacultyPage() {
 
         {userRole === 'SCHOOL_ADMIN' && (
           <button
-            onClick={() => setAddModalOpen(true)}
+            onClick={() => {
+              setAddFormError('');
+              setAddModalOpen(true);
+            }}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#19483B] text-white font-semibold text-xs shadow-sm transition-all self-start sm:self-auto cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
@@ -420,7 +442,12 @@ export default function CombinedFacultyPage() {
               </p>
             </div>
 
-            <form onSubmit={handleAddSubmit} className="space-y-3.5">
+            <form onSubmit={handleAddSubmit} noValidate className="space-y-3.5">
+              {addFormError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  {addFormError}
+                </div>
+              )}
               <div>
                 <label className="text-xs font-bold text-[#253747] dark:text-slate-300">
                   {language === 'kn' ? 'ಪೂರ್ಣ ಹೆಸರು (ಇಂಗ್ಲಿಷ್) *' : 'Full Name (English) *'}
@@ -498,7 +525,10 @@ export default function CombinedFacultyPage() {
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#DCE5EA] dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setAddModalOpen(false)}
+                  onClick={() => {
+                    setAddModalOpen(false);
+                    setAddFormError('');
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-[#657587] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   {language === 'kn' ? 'ರದ್ದುಮಾಡಿ' : 'Cancel'}
