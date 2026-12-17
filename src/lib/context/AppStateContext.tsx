@@ -135,30 +135,45 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       setIsLoading(false);
 
-      // Multi-device sync: automatically pull latest updates from cloud on app startup
+      // Multi-device sync: push any unsynced local records and pull latest cloud updates immediately on startup
       if (typeof window !== 'undefined' && navigator.onLine) {
-        syncEngine.pullCloudDataToLocal().then(async (res) => {
-          if (res.success) {
-            const fresh = await erpLocalDB.loadState();
-            setState(fresh);
-          }
+        syncEngine.flushSync(true).then(async () => {
+          const fresh = await erpLocalDB.loadState();
+          setState(fresh);
         }).catch((err) => {
-          console.warn('Auto cloud pull on startup notice:', err);
+          console.warn('Auto cloud sync on startup notice:', err);
         });
       }
     });
 
-    // Periodic pull every 60 seconds if online so multiple devices and cloud data stay in sync
-    const intervalTimer = setInterval(() => {
-      if (typeof window !== 'undefined' && navigator.onLine) {
-        syncEngine.pullCloudDataToLocal().then(async (res) => {
-          if (res.success) {
-            const fresh = await erpLocalDB.loadState();
-            setState(fresh);
-          }
-        }).catch(() => {});
+    let lastPullMs = 0;
+    const syncDownNow = () => {
+      if (typeof window === 'undefined' || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastPullMs < 2000) return;
+      lastPullMs = now;
+      syncEngine.pullCloudDataToLocal().then(async (res) => {
+        if (res.success) {
+          const fresh = await erpLocalDB.loadState();
+          setState(fresh);
+        }
+      }).catch(() => {});
+    };
+
+    // Fast periodic pull every 10s + instant pull on tab focus / visibility + Supabase Realtime subscription
+    const intervalTimer = setInterval(syncDownNow, 10000);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncDownNow();
       }
-    }, 60000);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', syncDownNow);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    const unsubscribeRealtime = syncEngine.subscribeRealtime(syncDownNow);
 
     const unsubscribeSync = syncEngine.subscribe((status) => {
       setSyncStatus(status);
@@ -170,6 +185,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       clearInterval(intervalTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', syncDownNow);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      unsubscribeRealtime();
       unsubscribeSync();
       unsubscribeDB();
     };
@@ -902,7 +924,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   // 13. SYNC & BACKUP CONTROLS
   const triggerManualSync = async () => {
-    await syncEngine.triggerAutoSync();
+    await syncEngine.flushSync(true);
+    const fresh = await erpLocalDB.loadState();
+    setState(fresh);
   };
 
   const toggleOfflineSimulator = (): boolean => {

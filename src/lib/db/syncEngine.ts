@@ -1,6 +1,7 @@
 import { SyncOperation, SyncState } from '../types';
 import { erpLocalDB, ERPStorageState, getDeletedRecordIds } from './indexedDB';
 import { isSupabaseConfigured, getSupabaseClient } from './supabaseClient';
+import { parseExcelDobDDMMYYYY } from '../utils/validators';
 
 export interface SyncEngineStatus {
   isOnline: boolean;
@@ -29,7 +30,9 @@ class SyncEngine {
   private lastSyncError: string | null = null;
   private listeners: Set<StatusListener> = new Set();
   private isSyncing: boolean = false;
+  private hasInitialFullPushDone: boolean = false;
   private activeSyncPromise: Promise<{ success: boolean; syncedCount: number; errors: string[] }> | null = null;
+  private activePullPromise: Promise<{ success: boolean; message: string; counts: Record<string, number> }> | null = null;
   private autoSyncTimer: any = null;
 
   constructor() {
@@ -38,19 +41,19 @@ class SyncEngine {
       window.addEventListener('offline', () => this.handleNetworkChange());
       this.lastSyncTime = localStorage.getItem('last_sync_timestamp') || new Date().toISOString();
 
-      // Initial automatic sync on application startup if online and Cloud is configured
+      // Immediate startup full push + pull when online so local-only records reach cloud right away
       setTimeout(() => {
         if (this.getStatus().isOnline && isSupabaseConfigured()) {
-          this.triggerAutoSync();
+          this.triggerAutoSync({ fullPush: true });
         }
-      }, 1000);
+      }, 150);
 
-      // Periodic background sync heartbeat (runs every 15s) to guarantee automatic sync without user intervention
+      // Periodic background sync heartbeat (every 10s) to flush any pending/failed queue items
       setInterval(() => {
         if (this.getStatus().isOnline && isSupabaseConfigured() && !this.isSyncing) {
           this.triggerAutoSync();
         }
-      }, 15000);
+      }, 10000);
     }
   }
 
@@ -98,7 +101,7 @@ class SyncEngine {
     }
   }
 
-  public scheduleAutoSync(delayMs: number = 800) {
+  public scheduleAutoSync(delayMs: number = 150) {
     if (typeof window === 'undefined') return;
     if (this.autoSyncTimer) clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = setTimeout(() => {
@@ -126,7 +129,7 @@ class SyncEngine {
     }));
 
     if (this.getStatus().isOnline && isSupabaseConfigured()) {
-      this.scheduleAutoSync(400);
+      this.scheduleAutoSync(100);
     } else {
       this.syncState = 'WAITING_INTERNET';
       this.notify();
@@ -243,14 +246,18 @@ class SyncEngine {
     }
   }
 
-  public async flushSync(): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
+  public async flushSync(
+    fullPush: boolean = false
+  ): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
     if (this.activeSyncPromise) {
       await this.activeSyncPromise.catch(() => {});
     }
-    return this.triggerAutoSync();
+    return this.triggerAutoSync({ fullPush });
   }
 
-  public async triggerAutoSync(): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
+  public async triggerAutoSync(
+    options?: { fullPush?: boolean }
+  ): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
     if (this.activeSyncPromise) return this.activeSyncPromise;
     const status = this.getStatus();
 
@@ -266,6 +273,8 @@ class SyncEngine {
       return { success: true, syncedCount: 0, errors: [] };
     }
 
+    const shouldFullPush = Boolean(options?.fullPush) || !this.hasInitialFullPushDone;
+
     const runSync = async (): Promise<{ success: boolean; syncedCount: number; errors: string[] }> => {
       this.isSyncing = true;
       this.syncState = 'SAVING';
@@ -275,123 +284,140 @@ class SyncEngine {
       let syncedCount = 0;
 
       try {
-      const state = await erpLocalDB.loadState();
-      const pendingOps = state.syncQueue.filter((op) => op.status === 'PENDING' || op.status === 'FAILED');
-      const client = getSupabaseClient();
+        const state = await erpLocalDB.loadState();
+        const pendingOps = state.syncQueue.filter((op) => op.status === 'PENDING' || op.status === 'FAILED');
+        const client = getSupabaseClient();
 
-      // Batch pending student CREATE/UPDATE ops in chunks for fast, reliable cloud sync
-      const studentUpsertOps = pendingOps.filter(
-        (op) => op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
-      );
-      const otherOps = pendingOps.filter(
-        (op) => !(op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE'))
-      );
+        // 1. Batch pending student CREATE/UPDATE ops in parallel chunks
+        const studentUpsertOps = pendingOps.filter(
+          (op) => op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+        );
+        const otherOps = pendingOps.filter(
+          (op) => !(op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE'))
+        );
 
-      if (studentUpsertOps.length > 0) {
-        const studentPayloads = studentUpsertOps
-          .map((op) => formatForSupabase('students', op.data))
-          .filter((row) => row && row.id);
-        const batchRes = await upsertStudentsResilient(client, studentPayloads);
-        errors.push(...batchRes.errors);
+        const queuePromises: Promise<void>[] = [];
 
-        for (const op of studentUpsertOps) {
-          if (batchRes.syncedIds.has(op.record_id)) {
-            op.status = 'SYNCED';
-            syncedCount++;
-          } else {
-            op.status = 'FAILED';
-            op.retry_count = (op.retry_count || 0) + 1;
+        if (studentUpsertOps.length > 0) {
+          queuePromises.push(
+            (async () => {
+              const studentPayloads = studentUpsertOps
+                .map((op) => formatForSupabase('students', op.data))
+                .filter((row) => row && row.id);
+              const batchRes = await upsertStudentsResilient(client, studentPayloads);
+              errors.push(...batchRes.errors);
+
+              for (const op of studentUpsertOps) {
+                if (batchRes.syncedIds.has(op.record_id)) {
+                  op.status = 'SYNCED';
+                  syncedCount++;
+                } else {
+                  op.status = 'FAILED';
+                  op.retry_count = (op.retry_count || 0) + 1;
+                }
+              }
+            })()
+          );
+        }
+
+        // 2. Execute all other pending ops concurrently
+        for (const op of otherOps) {
+          queuePromises.push(
+            (async () => {
+              try {
+                const tableName = getSupabaseTableName(op.entity_type);
+                if (tableName === 'transfer_certificates') {
+                  op.status = 'SYNCED';
+                  syncedCount++;
+                  return;
+                }
+                const payload = formatForSupabase(tableName, op.data);
+
+                const res: { error: any } = { error: null };
+                if (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE') {
+                  const upsertOptions: any = {};
+                  if (tableName === 'assessment_records') {
+                    upsertOptions.onConflict = 'school_id,academic_year,student_id,subject_name,assessment_type';
+                  } else if (tableName === 'co_curricular_grades') {
+                    upsertOptions.onConflict = 'school_id,academic_year,student_id';
+                  } else if (tableName === 'students') {
+                    upsertOptions.onConflict = 'id';
+                  }
+                  const { error } = await client.from(tableName).upsert(payload, upsertOptions);
+                  res.error = error;
+                } else if (op.operation_type === 'DELETE') {
+                  const { error } = await client.from(tableName).delete().eq('id', op.record_id);
+                  res.error = error;
+                }
+
+                if (res.error) {
+                  console.error(`Auto-sync item rejected (${tableName}):`, res.error.message);
+                  op.status = 'FAILED';
+                  op.retry_count = (op.retry_count || 0) + 1;
+                  errors.push(`${op.entity_type}: ${res.error.message}`);
+                } else {
+                  op.status = 'SYNCED';
+                  syncedCount++;
+                }
+              } catch (err: any) {
+                console.warn(`Auto-sync exception (${op.entity_type}):`, err?.message);
+                op.status = 'FAILED';
+                op.retry_count = (op.retry_count || 0) + 1;
+                errors.push(`${op.entity_type}: ${err?.message}`);
+              }
+            })()
+          );
+        }
+
+        if (queuePromises.length > 0) {
+          await Promise.all(queuePromises);
+
+          const syncedOpIds = new Set(pendingOps.filter((op) => op.status === 'SYNCED').map((op) => op.op_id));
+          const failedOpsMap = new Map(pendingOps.filter((op) => op.status === 'FAILED').map((op) => [op.op_id, op]));
+          await erpLocalDB.updateState((latest) => ({
+            ...latest,
+            syncQueue: (latest.syncQueue || [])
+              .filter((op) => !syncedOpIds.has(op.op_id))
+              .map((op) => failedOpsMap.get(op.op_id) || op),
+          }));
+        }
+
+        // Run full push only on startup or explicit manual sync (avoids slow 14-table re-uploads on every tiny edit)
+        if (shouldFullPush) {
+          const pushRes = await this.pushAllLocalDataToCloud();
+          this.hasInitialFullPushDone = true;
+          if (!pushRes.success) {
+            errors.push(pushRes.message);
           }
         }
-      }
 
-      for (const op of otherOps) {
-        try {
-          const tableName = getSupabaseTableName(op.entity_type);
-          if (tableName === 'transfer_certificates') {
-            // transfer_certificates is archived in former_students in cloud schema
-            op.status = 'SYNCED';
-            syncedCount++;
-            continue;
+        if (pendingOps.length > 0 || shouldFullPush) {
+          try {
+            await this.pullCloudDataToLocal();
+          } catch (pullErr: any) {
+            console.warn('Background auto-pull from cloud:', pullErr?.message);
           }
-          const payload = formatForSupabase(tableName, op.data);
-
-          const res: { error: any } = { error: null };
-          if (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE') {
-            const upsertOptions: any = {};
-            if (tableName === 'assessment_records') {
-              upsertOptions.onConflict = 'school_id,academic_year,student_id,subject_name,assessment_type';
-            } else if (tableName === 'co_curricular_grades') {
-              upsertOptions.onConflict = 'school_id,academic_year,student_id';
-            } else if (tableName === 'students') {
-              upsertOptions.onConflict = 'id';
-            }
-            const { error } = await client.from(tableName).upsert(payload, upsertOptions);
-            res.error = error;
-          } else if (op.operation_type === 'DELETE') {
-            const { error } = await client.from(tableName).delete().eq('id', op.record_id);
-            res.error = error;
-          }
-
-          if (res.error) {
-            console.error(`Auto-sync item rejected (${tableName}):`, res.error.message);
-            op.status = 'FAILED';
-            op.retry_count = (op.retry_count || 0) + 1;
-            errors.push(`${op.entity_type}: ${res.error.message}`);
-          } else {
-            op.status = 'SYNCED';
-            syncedCount++;
-          }
-        } catch (err: any) {
-          console.warn(`Auto-sync exception (${op.entity_type}):`, err?.message);
-          op.status = 'FAILED';
-          op.retry_count = (op.retry_count || 0) + 1;
-          errors.push(`${op.entity_type}: ${err?.message}`);
         }
-      }
 
-      // Remove only synced operations atomically without overwriting concurrent local additions
-      const syncedOpIds = new Set(pendingOps.filter((op) => op.status === 'SYNCED').map((op) => op.op_id));
-      const failedOpsMap = new Map(pendingOps.filter((op) => op.status === 'FAILED').map((op) => [op.op_id, op]));
-      await erpLocalDB.updateState((latest) => ({
-        ...latest,
-        syncQueue: (latest.syncQueue || [])
-          .filter((op) => !syncedOpIds.has(op.op_id))
-          .map((op) => failedOpsMap.get(op.op_id) || op),
-      }));
-
-      // Auto-upload local data to cloud in background
-      const pushRes = await this.pushAllLocalDataToCloud();
-      if (!pushRes.success) {
-        errors.push(pushRes.message);
-      }
-
-      // Auto-pull fresh cloud data from other users in background without intervention
-      try {
-        await this.pullCloudDataToLocal();
-      } catch (pullErr: any) {
-        console.warn('Background auto-pull from cloud:', pullErr?.message);
-      }
-
-      if (errors.length > 0) {
-        this.syncState = 'SYNC_FAILED';
-        this.lastSyncError = errors.join('; ');
-      } else {
-        this.syncState = 'SYNCED_CLOUD';
-        this.lastSyncError = null;
-        this.lastSyncTime = new Date().toISOString();
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('last_sync_timestamp', this.lastSyncTime);
+        if (errors.length > 0) {
+          this.syncState = 'SYNC_FAILED';
+          this.lastSyncError = errors.join('; ');
+        } else {
+          this.syncState = 'SYNCED_CLOUD';
+          this.lastSyncError = null;
+          this.lastSyncTime = new Date().toISOString();
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('last_sync_timestamp', this.lastSyncTime);
+          }
         }
-      }
 
-      this.notify();
+        this.notify();
 
-      return {
-        success: errors.length === 0,
-        syncedCount,
-        errors,
-      };
+        return {
+          success: errors.length === 0,
+          syncedCount,
+          errors,
+        };
       } catch (err: any) {
         console.warn('Auto-sync caught error:', err?.message);
         this.syncState = 'SYNC_FAILED';
@@ -438,394 +464,333 @@ class SyncEngine {
       );
       const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
 
-      // 1. Schools
-      if (state.schools && state.schools.length > 0) {
-        onProgress?.(`Uploading ${state.schools.length} schools...`);
-        const { error } = await client.from('schools').upsert(
-          state.schools.map((s) => ({
-            id: s.id,
-            udise: s.udise,
-            name: s.name,
-            name_kannada: s.name_kannada || null,
-            hm_name: s.hm_name,
-            hm_name_kannada: s.hm_name_kannada || null,
-            hm_phone: s.hm_phone,
-            email: s.email || null,
-            taluk: s.taluk,
-            taluk_kannada: s.taluk_kannada || null,
-            district: s.district,
-            district_kannada: s.district_kannada || null,
-            state: s.state || 'Karnataka',
-            description: s.description || null,
-            description_kannada: s.description_kannada || null,
-            status: s.status,
-            current_academic_year: s.current_academic_year,
-            working_days_by_year: s.working_days_by_year || {},
-            expiry_date: s.expiry_date || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`schools: ${error.message}`);
-        } else {
-          counts.schools = state.schools.length;
-        }
-      }
-
-      // 2. Users (Faculty & Staff)
-      if (state.users && state.users.length > 0) {
-        const usersToSync = state.users.filter(
-          (u) =>
-            !isDeleted(u.id) &&
-            u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
-            u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
-            u.id !== 'a0000000-0000-0000-0000-000000000001' &&
-            u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
-            u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
-            u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
-            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
-        );
-        onProgress?.(`Uploading ${usersToSync.length} users/faculty...`);
-        const { error } = await client.from('users').upsert(
-          usersToSync.map((u) => formatForSupabase('users', u))
-        );
-        if (error) {
-          syncErrors.push(`users: ${error.message}`);
-        } else {
-          counts.users = usersToSync.length;
-        }
-      }
-
-      // 3. Students
-      if (state.students && state.students.length > 0) {
-        const studentsToSync = state.students.filter((st) => !isDeleted(st.id));
-        onProgress?.(`Uploading ${studentsToSync.length} student records...`);
-        const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
-
-        const batchRes = await upsertStudentsResilient(client, formattedStudents);
-        if (batchRes.errors.length > 0) {
-          syncErrors.push(...batchRes.errors.slice(0, 5));
-        }
-        counts.students = batchRes.syncedIds.size;
-      }
-
-      // 4. Assessment Records (Marks)
-      if (state.assessments && state.assessments.length > 0) {
-        onProgress?.(`Uploading ${state.assessments.length} assessment records...`);
-        const formattedMarks = state.assessments.map((a) => formatForSupabase('assessment_records', a));
-        
-        // Deduplicate records by composite unique key before sending chunks
-        const dedupedMarks: any[] = [];
-        const seenMarkKeys = new Set<string>();
-        for (const m of formattedMarks) {
-          const k = `${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`;
-          if (!seenMarkKeys.has(k)) {
-            seenMarkKeys.add(k);
-            dedupedMarks.push(m);
+      // Phase 1 (Parallel): Core entities — schools, users, students
+      onProgress?.('Uploading core school, faculty & student records in parallel...');
+      await Promise.all([
+        (async () => {
+          if (!state.schools || state.schools.length === 0) return;
+          const { error } = await client.from('schools').upsert(
+            state.schools.map((s) => ({
+              id: s.id,
+              udise: s.udise,
+              name: s.name,
+              name_kannada: s.name_kannada || null,
+              hm_name: s.hm_name,
+              hm_name_kannada: s.hm_name_kannada || null,
+              hm_phone: s.hm_phone,
+              email: s.email || null,
+              taluk: s.taluk,
+              taluk_kannada: s.taluk_kannada || null,
+              district: s.district,
+              district_kannada: s.district_kannada || null,
+              state: s.state || 'Karnataka',
+              description: s.description || null,
+              description_kannada: s.description_kannada || null,
+              status: s.status,
+              current_academic_year: s.current_academic_year,
+              working_days_by_year: s.working_days_by_year || {},
+              expiry_date: s.expiry_date || null,
+            }))
+          );
+          if (error) syncErrors.push(`schools: ${error.message}`);
+          else counts.schools = state.schools.length;
+        })(),
+        (async () => {
+          if (!state.users || state.users.length === 0) return;
+          const usersToSync = state.users.filter(
+            (u) =>
+              !isDeleted(u.id) &&
+              u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
+              u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
+              u.id !== 'a0000000-0000-0000-0000-000000000001' &&
+              u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+              u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
+              u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          );
+          if (usersToSync.length === 0) return;
+          const { error } = await client.from('users').upsert(
+            usersToSync.map((u) => formatForSupabase('users', u))
+          );
+          if (error) syncErrors.push(`users: ${error.message}`);
+          else counts.users = usersToSync.length;
+        })(),
+        (async () => {
+          if (!state.students || state.students.length === 0) return;
+          const studentsToSync = state.students.filter((st) => !isDeleted(st.id));
+          if (studentsToSync.length === 0) return;
+          const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
+          const batchRes = await upsertStudentsResilient(client, formattedStudents);
+          if (batchRes.errors.length > 0) {
+            syncErrors.push(...batchRes.errors.slice(0, 5));
           }
-        }
+          counts.students = batchRes.syncedIds.size;
+        })(),
+      ]);
 
-        let marksSuccess = true;
-        for (let i = 0; i < dedupedMarks.length; i += 50) {
-          const chunk = dedupedMarks.slice(i, i + 50);
-          const { error } = await client.from('assessment_records').upsert(chunk, {
-            onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
-          });
+      // Phase 2 (Parallel): Assessments, co-curricular, calendar, certificates & archives
+      onProgress?.('Uploading assessments, certificates & logs in parallel...');
+      await Promise.all([
+        (async () => {
+          if (!state.assessments || state.assessments.length === 0) return;
+          const formattedMarks = state.assessments.map((a) => formatForSupabase('assessment_records', a));
+          const dedupedMarks: any[] = [];
+          const seenMarkKeys = new Set<string>();
+          for (const m of formattedMarks) {
+            const k = `${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`;
+            if (!seenMarkKeys.has(k)) {
+              seenMarkKeys.add(k);
+              dedupedMarks.push(m);
+            }
+          }
+          const chunks: any[][] = [];
+          for (let i = 0; i < dedupedMarks.length; i += 50) {
+            chunks.push(dedupedMarks.slice(i, i + 50));
+          }
+          const chunkResults = await Promise.all(
+            chunks.map((chunk) =>
+              client.from('assessment_records').upsert(chunk, {
+                onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
+              })
+            )
+          );
+          const firstErr = chunkResults.find((r) => r.error)?.error;
+          if (firstErr) syncErrors.push(`assessment_records: ${firstErr.message}`);
+          else counts.assessments = dedupedMarks.length;
+        })(),
+        (async () => {
+          if (!state.coCurricular || state.coCurricular.length === 0) return;
+          const { error } = await client.from('co_curricular_grades').upsert(
+            state.coCurricular.map((c) => ({
+              id: c.id,
+              school_id: c.school_id,
+              student_id: c.student_id,
+              academic_year: c.academic_year,
+              class_number: Number(c.class_number),
+              daihika_arogya: c.daihika_arogya || 'A',
+              moulya: c.moulya || 'A',
+              kaaryanubhava: c.kaaryanubhava || 'A',
+              kala: c.kala || 'A',
+              updated_by: c.updated_by || null,
+            }))
+          );
+          if (error) syncErrors.push(`co_curricular_grades: ${error.message}`);
+          else counts.coCurricular = state.coCurricular.length;
+        })(),
+        (async () => {
+          if (!state.calendarEvents || state.calendarEvents.length === 0) return;
+          const calPayload = state.calendarEvents.map((ev) => ({
+            id: ev.id,
+            school_id: ev.school_id,
+            academic_year: ev.academic_year,
+            title: ev.title,
+            title_kannada: ev.title_kannada || null,
+            description: ev.description || null,
+            description_kannada: ev.description_kannada || null,
+            date: ev.date,
+            end_date: ev.end_date || null,
+            category: ev.category,
+            is_official: Boolean(ev.is_official),
+            created_by: ev.created_by || null,
+          }));
+          let { error } = await client.from('academic_calendar_events').upsert(calPayload);
+          if (error && error.message.includes('Could not find')) {
+            const fallback = await client.from('academic_calendar').upsert(calPayload);
+            error = fallback.error;
+          }
+          if (error) syncErrors.push(`calendar_events: ${error.message}`);
+          else counts.calendarEvents = state.calendarEvents.length;
+        })(),
+        (async () => {
+          if (!state.studentAuditLogs || state.studentAuditLogs.length === 0) return;
+          const { error } = await client.from('student_audit_logs').upsert(
+            state.studentAuditLogs.map((log) => ({
+              id: log.id,
+              student_id: log.student_id,
+              school_id: log.school_id,
+              field_name: log.field_name,
+              previous_value: log.previous_value !== undefined ? String(log.previous_value) : null,
+              updated_value: log.updated_value !== undefined ? String(log.updated_value) : null,
+              reason: log.reason,
+              updated_by: log.updated_by,
+              timestamp: log.timestamp || new Date().toISOString(),
+              order_no: log.order_no || null,
+              order_date: log.order_date || null,
+              ordered_by: log.ordered_by || null,
+              changed_by: log.changed_by || null,
+            }))
+          );
+          if (error) syncErrors.push(`student_audit_logs: ${error.message}`);
+          else counts.studentAuditLogs = state.studentAuditLogs.length;
+        })(),
+        (async () => {
+          if (!state.formerStudents || state.formerStudents.length === 0) return;
+          const { error } = await client.from('former_students').upsert(
+            state.formerStudents.map((fs) => ({
+              id: fs.id,
+              school_id: fs.school_id,
+              student_id: fs.student_id,
+              original_admission_no: fs.original_admission_no,
+              student_name: fs.student_name,
+              tc_id: fs.tc_id || null,
+              tc_no: fs.tc_no,
+              transfer_date: fs.transfer_date,
+              class_at_transfer: Number(fs.class_at_transfer),
+              academic_year: fs.academic_year,
+              reason: fs.reason || null,
+              correction_history: fs.correction_history || [],
+            }))
+          );
+          if (error) syncErrors.push(`former_students: ${error.message}`);
+          else counts.formerStudents = state.formerStudents.length;
+        })(),
+        (async () => {
+          if (!state.achievements || state.achievements.length === 0) return;
+          const { error } = await client.from('school_achievements').upsert(
+            state.achievements.map((a) => ({
+              id: a.id,
+              school_id: a.school_id,
+              academic_year: a.academic_year,
+              title: a.title,
+              title_kannada: a.title_kannada || null,
+              category: a.category,
+              student_name: a.student_name,
+              student_name_kannada: a.student_name_kannada || null,
+              class_number: Number(a.class_number || 10),
+              description: a.description || null,
+              description_kannada: a.description_kannada || null,
+              date: a.date,
+              photo_url: a.photo_url || null,
+            }))
+          );
+          if (error) syncErrors.push(`school_achievements: ${error.message}`);
+          else counts.achievements = state.achievements.length;
+        })(),
+        (async () => {
+          if (!state.transferCertificates || state.transferCertificates.length === 0) return;
+          const tcMap = new Map<string, typeof state.transferCertificates[0]>();
+          for (const tc of state.transferCertificates) {
+            const tcKey = tc.tc_no?.trim() || `TC_${tc.id}`;
+            tcMap.set(tcKey, { ...tc, tc_no: tcKey });
+          }
+          const deduplicatedTCs = Array.from(tcMap.values());
+          const { error } = await client.from('transfer_certificates').upsert(
+            deduplicatedTCs.map((tc) => ({
+              id: tc.id,
+              tc_no: tc.tc_no,
+              school_id: tc.school_id,
+              student_id: tc.student_id,
+              sanchita_dakhale_no: tc.sanchita_dakhale_no || null,
+              fee_discount: tc.fee_discount || null,
+              scholarship: tc.scholarship || null,
+              medical_test_info: tc.medical_test_info || null,
+              last_attendance_date: tc.last_attendance_date || null,
+              tc_application_date: tc.tc_application_date,
+              tc_issue_date: tc.tc_issue_date,
+              total_working_days: Number(tc.total_working_days || 220),
+              days_attended: Number(tc.days_attended || 200),
+              behaviour: tc.behaviour || 'Good',
+              reason_for_leaving: 'Transfer Certificate Issued',
+              promoted_to_higher_class: tc.whether_promoted === 'Yes',
+            })),
+            { onConflict: 'tc_no' }
+          );
           if (error) {
-            syncErrors.push(`assessment_records chunk: ${error.message}`);
-            marksSuccess = false;
-            break;
-          }
-        }
-        if (marksSuccess) {
-          counts.assessments = dedupedMarks.length;
-        }
-      }
-
-      // 5. Co-Curricular Grades
-      if (state.coCurricular && state.coCurricular.length > 0) {
-        onProgress?.(`Uploading ${state.coCurricular.length} co-curricular grades...`);
-        const { error } = await client.from('co_curricular_grades').upsert(
-          state.coCurricular.map((c) => ({
-            id: c.id,
-            school_id: c.school_id,
-            student_id: c.student_id,
-            academic_year: c.academic_year,
-            class_number: Number(c.class_number),
-            daihika_arogya: c.daihika_arogya || 'A',
-            moulya: c.moulya || 'A',
-            kaaryanubhava: c.kaaryanubhava || 'A',
-            kala: c.kala || 'A',
-            updated_by: c.updated_by || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`co_curricular_grades: ${error.message}`);
-        } else {
-          counts.coCurricular = state.coCurricular.length;
-        }
-      }
-
-      // 6. Academic Calendar Events
-      if (state.calendarEvents && state.calendarEvents.length > 0) {
-        onProgress?.(`Uploading ${state.calendarEvents.length} calendar events...`);
-        const calPayload = state.calendarEvents.map((ev) => ({
-          id: ev.id,
-          school_id: ev.school_id,
-          academic_year: ev.academic_year,
-          title: ev.title,
-          title_kannada: ev.title_kannada || null,
-          description: ev.description || null,
-          description_kannada: ev.description_kannada || null,
-          date: ev.date,
-          end_date: ev.end_date || null,
-          category: ev.category,
-          is_official: Boolean(ev.is_official),
-          created_by: ev.created_by || null,
-        }));
-        let { error } = await client.from('academic_calendar_events').upsert(calPayload);
-        if (error && error.message.includes('Could not find')) {
-          const fallback = await client.from('academic_calendar').upsert(calPayload);
-          error = fallback.error;
-        }
-        if (error) {
-          syncErrors.push(`calendar_events: ${error.message}`);
-        } else {
-          counts.calendarEvents = state.calendarEvents.length;
-        }
-      }
-
-      // 7. Audit Logs (Edit Reasons)
-      if (state.studentAuditLogs && state.studentAuditLogs.length > 0) {
-        onProgress?.(`Uploading ${state.studentAuditLogs.length} audit logs...`);
-        const { error } = await client.from('student_audit_logs').upsert(
-          state.studentAuditLogs.map((log) => ({
-            id: log.id,
-            student_id: log.student_id,
-            school_id: log.school_id,
-            field_name: log.field_name,
-            previous_value: log.previous_value !== undefined ? String(log.previous_value) : null,
-            updated_value: log.updated_value !== undefined ? String(log.updated_value) : null,
-            reason: log.reason,
-            updated_by: log.updated_by,
-            timestamp: log.timestamp || new Date().toISOString(),
-            order_no: log.order_no || null,
-            order_date: log.order_date || null,
-            ordered_by: log.ordered_by || null,
-            changed_by: log.changed_by || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`student_audit_logs: ${error.message}`);
-        } else {
-          counts.studentAuditLogs = state.studentAuditLogs.length;
-        }
-      }
-
-      // 8. Former Students (TC Issued)
-      if (state.formerStudents && state.formerStudents.length > 0) {
-        onProgress?.(`Uploading ${state.formerStudents.length} former student archives...`);
-        const { error } = await client.from('former_students').upsert(
-          state.formerStudents.map((fs) => ({
-            id: fs.id,
-            school_id: fs.school_id,
-            student_id: fs.student_id,
-            original_admission_no: fs.original_admission_no,
-            student_name: fs.student_name,
-            tc_id: fs.tc_id || null,
-            tc_no: fs.tc_no,
-            transfer_date: fs.transfer_date,
-            class_at_transfer: Number(fs.class_at_transfer),
-            academic_year: fs.academic_year,
-            reason: fs.reason || null,
-            correction_history: fs.correction_history || [],
-          }))
-        );
-        if (error) {
-          syncErrors.push(`former_students: ${error.message}`);
-        } else {
-          counts.formerStudents = state.formerStudents.length;
-        }
-      }
-
-      // 9. Achievements
-      if (state.achievements && state.achievements.length > 0) {
-        onProgress?.(`Uploading ${state.achievements.length} achievements...`);
-        const { error } = await client.from('school_achievements').upsert(
-          state.achievements.map((a) => ({
-            id: a.id,
-            school_id: a.school_id,
-            academic_year: a.academic_year,
-            title: a.title,
-            title_kannada: a.title_kannada || null,
-            category: a.category,
-            student_name: a.student_name,
-            student_name_kannada: a.student_name_kannada || null,
-            class_number: Number(a.class_number || 10),
-            description: a.description || null,
-            description_kannada: a.description_kannada || null,
-            date: a.date,
-            photo_url: a.photo_url || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`school_achievements: ${error.message}`);
-        } else {
-          counts.achievements = state.achievements.length;
-        }
-      }
-
-      // 10. Transfer Certificates
-      if (state.transferCertificates && state.transferCertificates.length > 0) {
-        onProgress?.(`Uploading ${state.transferCertificates.length} transfer certificates...`);
-        // Deduplicate in batch by tc_no to prevent unique constraint crashes
-        const tcMap = new Map<string, typeof state.transferCertificates[0]>();
-        for (const tc of state.transferCertificates) {
-          const tcKey = tc.tc_no?.trim() || `TC_${tc.id}`;
-          tcMap.set(tcKey, { ...tc, tc_no: tcKey });
-        }
-        const deduplicatedTCs = Array.from(tcMap.values());
-
-        const { error } = await client.from('transfer_certificates').upsert(
-          deduplicatedTCs.map((tc) => ({
-            id: tc.id,
-            tc_no: tc.tc_no,
-            school_id: tc.school_id,
-            student_id: tc.student_id,
-            sanchita_dakhale_no: tc.sanchita_dakhale_no || null,
-            fee_discount: tc.fee_discount || null,
-            scholarship: tc.scholarship || null,
-            medical_test_info: tc.medical_test_info || null,
-            last_attendance_date: tc.last_attendance_date || null,
-            tc_application_date: tc.tc_application_date,
-            tc_issue_date: tc.tc_issue_date,
-            total_working_days: Number(tc.total_working_days || 220),
-            days_attended: Number(tc.days_attended || 200),
-            behaviour: tc.behaviour || 'Good',
-            reason_for_leaving: 'Transfer Certificate Issued',
-            promoted_to_higher_class: tc.whether_promoted === 'Yes',
-          })),
-          { onConflict: 'tc_no' }
-        );
-        if (error) {
-          // If table does not exist in schema cache, log cleanly as warning without failing entire sync
-          if (error.message?.includes('Could not find') && error.message?.includes('schema cache')) {
-            console.warn('transfer_certificates table not found in cloud schema cache, skipping.');
+            if (!(error.message?.includes('Could not find') && error.message?.includes('schema cache'))) {
+              syncErrors.push(`transfer_certificates: ${error.message}`);
+            }
           } else {
-            syncErrors.push(`transfer_certificates: ${error.message}`);
+            counts.transferCertificates = deduplicatedTCs.length;
           }
-        } else {
-          counts.transferCertificates = deduplicatedTCs.length;
-        }
-      }
-
-      // 11. Study Certificates
-      if (state.studyCertificates && state.studyCertificates.length > 0) {
-        onProgress?.(`Uploading ${state.studyCertificates.length} study certificates...`);
-        // Deduplicate in batch by certificate_no to prevent unique constraint crashes
-        const certMap = new Map<string, typeof state.studyCertificates[0]>();
-        for (const sc of state.studyCertificates) {
-          const certKey = sc.certificate_no?.trim() || `SC_${sc.id}`;
-          certMap.set(certKey, { ...sc, certificate_no: certKey });
-        }
-        const deduplicatedCerts = Array.from(certMap.values());
-
-        const { error } = await client.from('study_certificates').upsert(
-          deduplicatedCerts.map((sc) => ({
-            id: sc.id,
-            certificate_no: sc.certificate_no,
-            school_id: sc.school_id,
-            student_id: sc.student_id,
-            purpose: 'Study & Conduct Verification',
-            status_type: sc.status_type || 'Currently Studying',
-            from_year: sc.academic_year || null,
-            to_year: sc.academic_year || null,
-            from_class: Number(sc.class_studying || 1),
-            to_class: Number(sc.class_studying || 10),
-            place_of_issue: sc.place_of_issue || null,
-            issue_date: sc.issue_date,
-            language: sc.language || 'EN',
-          })),
-          { onConflict: 'certificate_no' }
-        );
-        if (error) {
-          syncErrors.push(`study_certificates: ${error.message}`);
-        } else {
-          counts.studyCertificates = deduplicatedCerts.length;
-        }
-      }
-
-      // 12. Construction Works
-      if (state.constructionWorks && state.constructionWorks.length > 0) {
-        onProgress?.(`Uploading ${state.constructionWorks.length} construction works...`);
-        const { error } = await client.from('construction_works').upsert(
-          state.constructionWorks.map((cw) => ({
-            id: cw.id,
-            school_id: cw.school_id,
-            academic_year: cw.academic_year,
-            title: cw.title,
-            title_kannada: cw.title_kannada || null,
-            description: cw.description || null,
-            description_kannada: cw.description_kannada || null,
-            date: cw.date,
-            estimated_cost: Number(cw.estimated_cost || 0),
-            completion_status: cw.completion_status || 'IN_PROGRESS',
-          }))
-        );
-        if (error) {
-          syncErrors.push(`construction_works: ${error.message}`);
-        } else {
-          counts.constructionWorks = state.constructionWorks.length;
-        }
-      }
-
-      // 13. SDMC Meetings
-      if (state.sdmcMeetings && state.sdmcMeetings.length > 0) {
-        onProgress?.(`Uploading ${state.sdmcMeetings.length} SDMC meetings...`);
-        const { error } = await client.from('sdmc_meetings').upsert(
-          state.sdmcMeetings.map((sm) => ({
-            id: sm.id,
-            school_id: sm.school_id,
-            academic_year: sm.academic_year,
-            title: sm.title,
-            title_kannada: sm.title_kannada || null,
-            date: sm.date,
-            agenda: sm.agenda || null,
-            agenda_kannada: sm.agenda_kannada || null,
-            summary: sm.summary || null,
-            summary_kannada: sm.summary_kannada || null,
-            decisions_taken: sm.decisions_taken || null,
-            decisions_taken_kannada: sm.decisions_taken_kannada || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`sdmc_meetings: ${error.message}`);
-        } else {
-          counts.sdmcMeetings = state.sdmcMeetings.length;
-        }
-      }
-
-      // 14. School Gallery
-      if (state.gallery && state.gallery.length > 0) {
-        onProgress?.(`Uploading ${state.gallery.length} gallery items...`);
-        const { error } = await client.from('school_gallery').upsert(
-          state.gallery.map((g: any) => ({
-            id: g.id,
-            school_id: g.school_id,
-            academic_year: g.academic_year,
-            title: g.title,
-            title_kannada: g.title_kannada || null,
-            description: g.description || null,
-            description_kannada: g.description_kannada || null,
-            date: g.date,
-            photo_url: g.photo_url || g.photoUrl || null,
-          }))
-        );
-        if (error) {
-          syncErrors.push(`school_gallery: ${error.message}`);
-        } else {
-          counts.gallery = state.gallery.length;
-        }
-      }
+        })(),
+        (async () => {
+          if (!state.studyCertificates || state.studyCertificates.length === 0) return;
+          const certMap = new Map<string, typeof state.studyCertificates[0]>();
+          for (const sc of state.studyCertificates) {
+            const certKey = sc.certificate_no?.trim() || `SC_${sc.id}`;
+            certMap.set(certKey, { ...sc, certificate_no: certKey });
+          }
+          const deduplicatedCerts = Array.from(certMap.values());
+          const { error } = await client.from('study_certificates').upsert(
+            deduplicatedCerts.map((sc) => ({
+              id: sc.id,
+              certificate_no: sc.certificate_no,
+              school_id: sc.school_id,
+              student_id: sc.student_id,
+              purpose: 'Study & Conduct Verification',
+              status_type: sc.status_type || 'Currently Studying',
+              from_year: sc.academic_year || null,
+              to_year: sc.academic_year || null,
+              from_class: Number(sc.class_studying || 1),
+              to_class: Number(sc.class_studying || 10),
+              place_of_issue: sc.place_of_issue || null,
+              issue_date: sc.issue_date,
+              language: sc.language || 'EN',
+            })),
+            { onConflict: 'certificate_no' }
+          );
+          if (error) syncErrors.push(`study_certificates: ${error.message}`);
+          else counts.studyCertificates = deduplicatedCerts.length;
+        })(),
+        (async () => {
+          if (!state.constructionWorks || state.constructionWorks.length === 0) return;
+          const { error } = await client.from('construction_works').upsert(
+            state.constructionWorks.map((cw) => ({
+              id: cw.id,
+              school_id: cw.school_id,
+              academic_year: cw.academic_year,
+              title: cw.title,
+              title_kannada: cw.title_kannada || null,
+              description: cw.description || null,
+              description_kannada: cw.description_kannada || null,
+              date: cw.date,
+              estimated_cost: Number(cw.estimated_cost || 0),
+              completion_status: cw.completion_status || 'IN_PROGRESS',
+            }))
+          );
+          if (error) syncErrors.push(`construction_works: ${error.message}`);
+          else counts.constructionWorks = state.constructionWorks.length;
+        })(),
+        (async () => {
+          if (!state.sdmcMeetings || state.sdmcMeetings.length === 0) return;
+          const { error } = await client.from('sdmc_meetings').upsert(
+            state.sdmcMeetings.map((sm) => ({
+              id: sm.id,
+              school_id: sm.school_id,
+              academic_year: sm.academic_year,
+              title: sm.title,
+              title_kannada: sm.title_kannada || null,
+              date: sm.date,
+              agenda: sm.agenda || null,
+              agenda_kannada: sm.agenda_kannada || null,
+              summary: sm.summary || null,
+              summary_kannada: sm.summary_kannada || null,
+              decisions_taken: sm.decisions_taken || null,
+              decisions_taken_kannada: sm.decisions_taken_kannada || null,
+            }))
+          );
+          if (error) syncErrors.push(`sdmc_meetings: ${error.message}`);
+          else counts.sdmcMeetings = state.sdmcMeetings.length;
+        })(),
+        (async () => {
+          if (!state.gallery || state.gallery.length === 0) return;
+          const { error } = await client.from('school_gallery').upsert(
+            state.gallery.map((g: any) => ({
+              id: g.id,
+              school_id: g.school_id,
+              academic_year: g.academic_year,
+              title: g.title,
+              title_kannada: g.title_kannada || null,
+              description: g.description || null,
+              description_kannada: g.description_kannada || null,
+              date: g.date,
+              photo_url: g.photo_url || g.photoUrl || null,
+            }))
+          );
+          if (error) syncErrors.push(`school_gallery: ${error.message}`);
+          else counts.gallery = state.gallery.length;
+        })(),
+      ]);
 
       const isCompleteSuccess = syncErrors.length === 0;
       this.syncState = isCompleteSuccess ? 'SYNCED_CLOUD' : 'SYNC_FAILED';
@@ -873,6 +838,39 @@ class SyncEngine {
     }
   }
 
+  public subscribeRealtime(onRemoteChange: () => void): () => void {
+    if (typeof window === 'undefined' || !isSupabaseConfigured()) {
+      return () => {};
+    }
+
+    const client = getSupabaseClient();
+    let debounceTimer: any = null;
+    const triggerDebounced = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        onRemoteChange();
+      }, 600);
+    };
+
+    try {
+      const channel = client
+        .channel(`erp_realtime_${Math.random().toString(36).substring(2, 8)}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerDebounced)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'assessment_records' }, triggerDebounced)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, triggerDebounced)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'former_students' }, triggerDebounced)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'schools' }, triggerDebounced)
+        .subscribe();
+
+      return () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        client.removeChannel(channel).catch(() => {});
+      };
+    } catch {
+      return () => {};
+    }
+  }
+
   /**
    * Pulls data from Cloud down into local storage state.
    */
@@ -887,12 +885,14 @@ class SyncEngine {
       };
     }
 
-    const client = getSupabaseClient();
-    const currentState = await erpLocalDB.loadState();
-    const counts: Record<string, number> = {};
+    if (this.activePullPromise) return this.activePullPromise;
 
-    try {
-      onProgress?.('Fetching cloud records...');
+    const runPull = async (): Promise<{ success: boolean; message: string; counts: Record<string, number> }> => {
+      const client = getSupabaseClient();
+      const counts: Record<string, number> = {};
+
+      try {
+        onProgress?.('Fetching cloud records...');
       const [
         schoolsRes,
         usersRes,
@@ -1077,18 +1077,24 @@ class SyncEngine {
       }
       this.notify();
 
-      return {
-        success: true,
-        message: 'Successfully pulled and hydrated cloud records into local database!',
-        counts,
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        message: `Failed to pull from cloud: ${err?.message || 'Check network / schema'}`,
-        counts,
-      };
-    }
+        return {
+          success: true,
+          message: 'Successfully pulled and hydrated cloud records into local database!',
+          counts,
+        };
+      } catch (err: any) {
+        return {
+          success: false,
+          message: `Failed to pull from cloud: ${err?.message || 'Check network / schema'}`,
+          counts,
+        };
+      } finally {
+        this.activePullPromise = null;
+      }
+    };
+
+    this.activePullPromise = runPull();
+    return this.activePullPromise;
   }
 }
 
@@ -1140,45 +1146,50 @@ async function upsertStudentsResilient(
   }
 
   const dedupedRows = Array.from(dedupedById.values());
-
+  const chunks: any[][] = [];
   for (let i = 0; i < dedupedRows.length; i += 50) {
-    const chunk = dedupedRows.slice(i, i + 50);
-    const { error } = await client.from('students').upsert(chunk, { onConflict: 'id' });
-    if (!error) {
-      chunk.forEach((r) => syncedIds.add(r.id));
-      continue;
-    }
+    chunks.push(dedupedRows.slice(i, i + 50));
+  }
 
-    // Fallback row-by-row for just this chunk so one bad row never drops the other 49+
-    for (const row of chunk) {
-      const { error: rowErr } = await client.from('students').upsert(row, { onConflict: 'id' });
-      if (!rowErr) {
-        syncedIds.add(row.id);
-        continue;
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const { error } = await client.from('students').upsert(chunk, { onConflict: 'id' });
+      if (!error) {
+        chunk.forEach((r) => syncedIds.add(r.id));
+        return;
       }
 
-      if (
-        rowErr.code === '23505' ||
-        String(rowErr.message || '').includes('unique_school_admission')
-      ) {
-        const { id: _ignoredId, ...fieldsWithoutId } = row;
-        const { error: updErr } = await client
-          .from('students')
-          .update(fieldsWithoutId)
-          .eq('school_id', row.school_id)
-          .eq('admission_no', row.admission_no)
-          .eq('academic_year', row.academic_year);
-
-        if (!updErr) {
+      // Fallback row-by-row for just this chunk so one bad row never drops the other 49+
+      for (const row of chunk) {
+        const { error: rowErr } = await client.from('students').upsert(row, { onConflict: 'id' });
+        if (!rowErr) {
           syncedIds.add(row.id);
           continue;
         }
-        errors.push(`student ${row.name || row.admission_no}: ${updErr.message}`);
-      } else {
-        errors.push(`student ${row.name || row.admission_no}: ${rowErr.message}`);
+
+        if (
+          rowErr.code === '23505' ||
+          String(rowErr.message || '').includes('unique_school_admission')
+        ) {
+          const { id: _ignoredId, ...fieldsWithoutId } = row;
+          const { error: updErr } = await client
+            .from('students')
+            .update(fieldsWithoutId)
+            .eq('school_id', row.school_id)
+            .eq('admission_no', row.admission_no)
+            .eq('academic_year', row.academic_year);
+
+          if (!updErr) {
+            syncedIds.add(row.id);
+            continue;
+          }
+          errors.push(`student ${row.name || row.admission_no}: ${updErr.message}`);
+        } else {
+          errors.push(`student ${row.name || row.admission_no}: ${rowErr.message}`);
+        }
       }
-    }
-  }
+    })
+  );
 
   return { syncedIds, errors };
 }
@@ -1239,19 +1250,22 @@ function formatForSupabase(tableName: string, data: any): any {
   }
 
   if (tableName === 'students') {
+    const safeDob = parseExcelDobDDMMYYYY(data.dob)?.isoDate || '2010-01-01';
+    const safeAdmNo = clampVarchar(data.admission_no, 50) || `ADM/${data.academic_year || '2026-27'}/${String(data.id || '').slice(-6)}`;
+    const safeClass = Number(data.class_number);
     return {
       id: clampVarchar(data.id, 100),
       school_id: clampVarchar(data.school_id, 100),
-      academic_year: clampVarchar(data.academic_year, 20),
-      admission_no: clampVarchar(data.admission_no, 50),
-      sats_no: clampVarchar(data.sats_no, 50),
+      academic_year: clampVarchar(data.academic_year || '2026-27', 20),
+      admission_no: safeAdmNo,
+      sats_no: clampVarchar(data.sats_no || '', 50),
       pen_no: clampNullableVarchar(data.pen_no, 50),
       apaar_id: clampNullableVarchar(data.apaar_id, 50),
       aadhaar_no: clampNullableVarchar(data.aadhaar_no, 20),
-      name: clampVarchar(data.name, 150),
+      name: clampVarchar(data.name || 'Student', 150),
       name_kannada: clampNullableVarchar(data.name_kannada, 150),
       gender: clampVarchar(data.gender || 'BOY', 10),
-      dob: data.dob,
+      dob: safeDob,
       religion: clampVarchar(data.religion || 'Hindu', 50),
       category: clampVarchar(data.category || 'OBC', 20),
       caste: clampNullableVarchar(data.caste, 100),
@@ -1263,7 +1277,7 @@ function formatForSupabase(tableName: string, data: any): any {
       mother_name_kannada: clampNullableVarchar(data.mother_name_kannada, 150),
       cwsn: Boolean(data.cwsn),
       mobile: clampNullableVarchar(data.mobile, 20),
-      class_number: Number(data.class_number),
+      class_number: Number.isFinite(safeClass) && safeClass >= 1 ? safeClass : 8,
       section: clampVarchar(data.section || 'A', 10),
       place_of_birth: clampNullableVarchar(data.place_of_birth, 100),
       taluk: clampNullableVarchar(data.taluk, 100),
