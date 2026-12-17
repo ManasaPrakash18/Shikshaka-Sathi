@@ -59,7 +59,7 @@ function isHighSchoolFaComplete(row: Record<string, unknown>, act1Count: number,
 
 export default function MarksEntryPage() {
   const { currentSchool, academicYear, currentUser, userRole } = useAuth();
-  const { state, saveAssessmentMark, saveCoCurricularGrade } = useAppState();
+  const { state, saveAssessmentMarksBatch, saveCoCurricularGradesBatch } = useAppState();
   const { t, language } = useLanguage();
 
   // Strict role check: Platform Admin only has access to School Access Management
@@ -86,6 +86,9 @@ export default function MarksEntryPage() {
 
   // Auto-save & Status indicators
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
+  const hasUnsavedChangesRef = useRef<boolean>(false);
+  const lastSelectionKeyRef = useRef<string>('');
+  const didAutoSelectClassRef = useRef<boolean>(false);
   const [lastSavedTime, setLastSavedTime] = useState<string>('Just now');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveNotification, setSaveNotification] = useState<{
@@ -147,8 +150,38 @@ export default function MarksEntryPage() {
     )
   );
 
-  // Load existing saved marks whenever selection changes
+  // Auto-select first enrolled class/section once on load if default Class 10 has no active students
   useEffect(() => {
+    if (didAutoSelectClassRef.current || enrolledClasses.length === 0) return;
+    if (activeStudents.length === 0) {
+      const sorted = [...enrolledClasses].sort((a, b) => Number(a.split('-')[0]) - Number(b.split('-')[0]));
+      const [clsStr, secStr] = sorted[0].split('-');
+      const nextCls = Number(clsStr);
+      if (Number.isFinite(nextCls) && nextCls >= 1) {
+        setSelectedClass(nextCls);
+        setSelectedSection(secStr || 'A');
+        const subjs = getStandardSubjects(nextCls);
+        if (!subjs.includes(selectedSubject)) {
+          setSelectedSubject(subjs[0]);
+        }
+      }
+    }
+    didAutoSelectClassRef.current = true;
+  }, [enrolledClasses.length, activeStudents.length]);
+
+  useEffect(() => {
+    hasUnsavedChangesRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
+
+  // Load existing saved marks whenever selection changes or saved state hydrates (without clobbering unsaved typing)
+  useEffect(() => {
+    const selectionKey = `${currentSchool?.id || ''}|${academicYear}|${selectedClass}|${selectedSection}|${selectedSubject}|${selectedAssessment}`;
+    const selectionChanged = lastSelectionKeyRef.current !== selectionKey;
+    if (!selectionChanged && hasUnsavedChangesRef.current) {
+      return;
+    }
+    lastSelectionKeyRef.current = selectionKey;
+
     const grid: Record<string, any> = {};
     activeStudents.forEach((st) => {
       const existing = state.assessments.find(
@@ -171,7 +204,11 @@ export default function MarksEntryPage() {
         const act1 = existing.high_school_fa?.activity_1?.standards?.map((standard) => standard.marks) ?? [];
         const act2 = existing.high_school_fa?.activity_2?.standards?.map((standard) => standard.marks) ?? [];
         const sadhana = existing.high_school_fa?.sadhana_pareekshe ?? '';
-        const sa_marks = existing.high_school_sa ?? '';
+        const sa_marks =
+          existing.high_school_sa ??
+          (selectedClass >= 9 && (selectedAssessment === 'SA1' || selectedAssessment === 'SA2')
+            ? existing.total_marks
+            : '');
 
         let raw_total: number | undefined = undefined;
         let converted: number | undefined = undefined;
@@ -183,7 +220,11 @@ export default function MarksEntryPage() {
               converted = Number(((raw_total / 50) * 20).toFixed(1));
             }
           } else {
-            if (['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput((existing.primary_fa as any)?.[k]))) {
+            if (
+              ['gruha_pata', 'ghataka_pareekshe', 'yojana_karya', 'chatuvatike', 'bhagavahisuvike'].some((k) =>
+                hasMarksInput((existing.primary_fa as any)?.[k])
+              )
+            ) {
               raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
               converted = Number(((raw_total / 50) * 15).toFixed(1));
             }
@@ -195,7 +236,11 @@ export default function MarksEntryPage() {
               converted = Number(((raw_total / 50) * 30).toFixed(1));
             }
           } else {
-            if (['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput((existing.primary_fa as any)?.[k]))) {
+            if (
+              ['gruha_pata', 'ghataka_pareekshe', 'yojana_karya', 'chatuvatike', 'bhagavahisuvike'].some((k) =>
+                hasMarksInput((existing.primary_fa as any)?.[k])
+              )
+            ) {
               raw_total = (Number(gruha) || 0) + (Number(ghataka) || 0) + (Number(yojana) || 0) + (Number(chatu) || 0) + (Number(bhaga) || 0);
               converted = Number(((raw_total / 50) * 10).toFixed(1));
             }
@@ -215,6 +260,9 @@ export default function MarksEntryPage() {
           primary_sa: existing.primary_sa,
           high_school_fa: existing.high_school_fa,
           high_school_sa: existing.high_school_sa,
+          calculatedFA: existing.primary_fa,
+          calculatedSA: existing.primary_sa,
+          calculatedHSFA: existing.high_school_fa,
           total_marks: existing.total_marks,
           raw_total: raw_total ?? existing.primary_fa?.total_raw ?? existing.primary_sa?.total_raw,
           converted: converted ?? existing.primary_fa?.converted_fa ?? existing.primary_sa?.converted_sa ?? existing.total_marks,
@@ -265,8 +313,10 @@ export default function MarksEntryPage() {
     });
 
     setMarksGrid(grid);
-    setHasUnsavedChanges(false);
-  }, [selectedClass, selectedSection, selectedSubject, selectedAssessment, academicYear, currentSchool?.id]);
+    if (selectionChanged) {
+      setHasUnsavedChanges(false);
+    }
+  }, [selectedClass, selectedSection, selectedSubject, selectedAssessment, academicYear, currentSchool?.id, state.students, state.assessments]);
 
   // Load co-curricular grades for all active students in school
   useEffect(() => {
@@ -677,63 +727,139 @@ export default function MarksEntryPage() {
     );
   };
 
-  // SAVE ALL MARKS
+  // SAVE ALL MARKS (ATOMIC BATCH)
   const handleSaveAll = async () => {
     if (!currentSchool) return;
     setIsSaving(true);
 
     try {
-      let skippedIncomplete = 0;
-      let savedCount = 0;
+      const isSA = selectedAssessment === 'SA1' || selectedAssessment === 'SA2';
+      let skippedBlank = 0;
+      const recordsToSave: any[] = [];
+      const savedStudentIds: string[] = [];
+
       for (const st of activeStudents) {
         const row = marksGrid[st.id];
         if (!row) continue;
 
-        const complete = selectedClass >= 9
-          ? selectedAssessment === 'SA1' || selectedAssessment === 'SA2'
+        const hasAnyInput = selectedClass >= 9
+          ? isSA
             ? hasMarksInput(row.sa_marks)
-            : isHighSchoolFaComplete(row, standardsCountAct1, standardsCountAct2)
-          : selectedAssessment === 'SA1' || selectedAssessment === 'SA2'
-            ? hasMarksInput(row.written) && hasMarksInput(row.oral)
-            : ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].every((key) => hasMarksInput(row[key]));
-        if (!complete && !row.hasSavedMark) {
-          skippedIncomplete++;
+            : (Array.isArray(row.act1) && row.act1.some(hasMarksInput)) ||
+              (Array.isArray(row.act2) && row.act2.some(hasMarksInput)) ||
+              hasMarksInput(row.sadhana)
+          : isSA
+            ? hasMarksInput(row.written) || hasMarksInput(row.oral)
+            : ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((key) => hasMarksInput(row[key]));
+
+        if (!hasAnyInput && !hasMarksInput(row.attendance) && !row.hasSavedMark) {
+          skippedBlank++;
           continue;
         }
 
+        let primary_fa = row.calculatedFA || row.primary_fa;
+        let primary_sa = row.calculatedSA || row.primary_sa;
+        let high_school_fa = row.calculatedHSFA || row.high_school_fa;
+        let high_school_sa: number | undefined = hasMarksInput(row.sa_marks) ? Number(row.sa_marks) : undefined;
         let totalMarks = 0;
         let maxMarks = 50;
 
         if (selectedClass <= 5) {
-          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+          if (isSA) {
             maxMarks = 20;
-            totalMarks = row.converted ?? row.calculatedSA?.converted_sa ?? 0;
+            const w = Number(row.written) || 0;
+            const o = Number(row.oral) || 0;
+            const rawTotal = w + o;
+            const conv = Number(((rawTotal / 50) * maxMarks).toFixed(1));
+            primary_sa = hasMarksInput(row.written) || hasMarksInput(row.oral)
+              ? { written: w, oral: o, total_raw: rawTotal, converted_sa: conv }
+              : primary_sa;
+            totalMarks = hasMarksInput(row.written) || hasMarksInput(row.oral)
+              ? conv
+              : row.converted ?? primary_sa?.converted_sa ?? row.total_marks ?? 0;
           } else {
             maxMarks = 15;
-            totalMarks = row.converted ?? row.calculatedFA?.converted_fa ?? 0;
+            const comp = {
+              gruha_pata: Number(row.gruha) || 0,
+              ghataka_pareekshe: Number(row.ghataka) || 0,
+              yojana_karya: Number(row.yojana) || 0,
+              chatuvatike: Number(row.chatu) || 0,
+              bhagavahisuvike: Number(row.bhaga) || 0,
+            };
+            const hasFAInput = ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput(row[k]));
+            if (hasFAInput) {
+              const calc = calculatePrimaryFA(comp);
+              const total_raw = comp.gruha_pata + comp.ghataka_pareekshe + comp.yojana_karya + comp.chatuvatike + comp.bhagavahisuvike;
+              const converted_fa = Number(((total_raw / 50) * maxMarks).toFixed(1));
+              primary_fa = { ...calc, total_raw, converted_fa };
+              totalMarks = converted_fa;
+            } else {
+              totalMarks = row.converted ?? primary_fa?.converted_fa ?? row.total_marks ?? 0;
+            }
           }
         } else if (selectedClass <= 8) {
-          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+          if (isSA) {
             maxMarks = 30;
-            totalMarks = row.converted ?? row.calculatedSA?.converted_sa ?? 0;
+            const w = Number(row.written) || 0;
+            const o = Number(row.oral) || 0;
+            const rawTotal = w + o;
+            const conv = Number(((rawTotal / 50) * maxMarks).toFixed(1));
+            primary_sa = hasMarksInput(row.written) || hasMarksInput(row.oral)
+              ? { written: w, oral: o, total_raw: rawTotal, converted_sa: conv }
+              : primary_sa;
+            totalMarks = hasMarksInput(row.written) || hasMarksInput(row.oral)
+              ? conv
+              : row.converted ?? primary_sa?.converted_sa ?? row.total_marks ?? 0;
           } else {
             maxMarks = 10;
-            totalMarks = row.converted ?? row.calculatedFA?.converted_fa ?? 0;
+            const comp = {
+              gruha_pata: Number(row.gruha) || 0,
+              ghataka_pareekshe: Number(row.ghataka) || 0,
+              yojana_karya: Number(row.yojana) || 0,
+              chatuvatike: Number(row.chatu) || 0,
+              bhagavahisuvike: Number(row.bhaga) || 0,
+            };
+            const hasFAInput = ['gruha', 'ghataka', 'yojana', 'chatu', 'bhaga'].some((k) => hasMarksInput(row[k]));
+            if (hasFAInput) {
+              const calc = calculateMiddleFA(comp);
+              const total_raw = comp.gruha_pata + comp.ghataka_pareekshe + comp.yojana_karya + comp.chatuvatike + comp.bhagavahisuvike;
+              const converted_fa = Number(((total_raw / 50) * maxMarks).toFixed(1));
+              primary_fa = { ...calc, total_raw, converted_fa };
+              totalMarks = converted_fa;
+            } else {
+              totalMarks = row.converted ?? primary_fa?.converted_fa ?? row.total_marks ?? 0;
+            }
           }
         } else {
           // High School 9-10
-          if (selectedAssessment === 'SA1' || selectedAssessment === 'SA2') {
+          if (isSA) {
             maxMarks = selectedSubject.includes('First Language') ? 100 : 80;
-            totalMarks = Number(row.sa_marks) || 0;
+            totalMarks = hasMarksInput(row.sa_marks) ? Number(row.sa_marks) : row.total_marks ?? 0;
+            high_school_sa = hasMarksInput(row.sa_marks) ? Number(row.sa_marks) : row.high_school_sa;
           } else {
             maxMarks = 50;
-            totalMarks = row.total_fa ?? row.calculatedHSFA?.total_fa ?? 0;
+            const act1Arr = Array.isArray(row.act1) ? row.act1 : Array(standardsCountAct1).fill('');
+            const act2Arr = Array.isArray(row.act2) ? row.act2 : Array(standardsCountAct2).fill('');
+            const sadhanaNum = Number(row.sadhana) || 0;
+            const hasHSFA = act1Arr.some(hasMarksInput) || act2Arr.some(hasMarksInput) || hasMarksInput(row.sadhana);
+            if (hasHSFA) {
+              high_school_fa = calculateHighSchoolFA(
+                act1Arr.map((v: any) => Number(v) || 0),
+                standardsCountAct1,
+                act2Arr.map((v: any) => Number(v) || 0),
+                standardsCountAct2,
+                sadhanaNum
+              );
+              totalMarks = high_school_fa.total_fa;
+            } else {
+              totalMarks = row.total_fa ?? high_school_fa?.total_fa ?? row.total_marks ?? 0;
+            }
           }
         }
 
-        const grade = calculateGrade(totalMarks, maxMarks);
+        const grade = calculateGrade(totalMarks, maxMarks, selectedClass);
 
-        await saveAssessmentMark({
+        recordsToSave.push({
           school_id: currentSchool.id,
           academic_year: academicYear,
           student_id: st.id,
@@ -741,33 +867,44 @@ export default function MarksEntryPage() {
           section: selectedSection,
           subject_name: selectedSubject,
           assessment_type: selectedAssessment,
-          primary_fa: row.calculatedFA,
-          primary_sa: row.calculatedSA,
-          high_school_fa: row.calculatedHSFA,
-          high_school_sa: Number(row.sa_marks) || undefined,
+          primary_fa,
+          primary_sa,
+          high_school_fa,
+          high_school_sa,
           total_marks: totalMarks,
           max_marks: maxMarks,
           grade,
           attendance_count: Number(row.attendance) || 0,
           updated_by: currentUser?.name || 'Faculty',
         });
-        savedCount++;
+        savedStudentIds.push(st.id);
       }
 
-      setHasUnsavedChanges(skippedIncomplete > 0);
-      if (savedCount > 0) setLastSavedTime(new Date().toLocaleTimeString());
-      const noMarksSaved = savedCount === 0;
+      if (recordsToSave.length > 0) {
+        await saveAssessmentMarksBatch(recordsToSave);
+        setMarksGrid((prev) => {
+          const next = { ...prev };
+          savedStudentIds.forEach((id) => {
+            if (next[id]) next[id] = { ...next[id], hasSavedMark: true };
+          });
+          return next;
+        });
+        setHasUnsavedChanges(false);
+        setLastSavedTime(new Date().toLocaleTimeString());
+      }
+
+      const noMarksSaved = recordsToSave.length === 0;
       triggerSaveNotification(
         noMarksSaved
-          ? language === 'kn' ? 'ಯಾವುದೇ ಅಂಕಗಳನ್ನು ಉಳಿಸಲಾಗಿಲ್ಲ' : 'No Marks Saved'
-          : language === 'kn' ? 'ಅಂಕಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!' : 'Marks Saved Successfully!',
+          ? language === 'kn' ? 'ಯಾವುದೇ ಅಂಕಗಳನ್ನು ಉಳಿಸಲಾಗಿಲ್ಲ' : 'No Marks Entered'
+          : language === 'kn' ? 'ಅಂಕಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ!' : 'Marks Saved & Synced!',
         noMarksSaved
           ? language === 'kn'
-            ? `ಪೂರ್ಣ ಅಂಕಗಳಿಲ್ಲದ ${skippedIncomplete} ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ. ಉಳಿಸುವ ಮೊದಲು ಅಗತ್ಯವಿರುವ ಎಲ್ಲಾ ಅಂಕಗಳನ್ನು ನಮೂದಿಸಿ.`
-            : `${skippedIncomplete} student(s) were skipped because their marks are incomplete. Enter all required marks before saving.`
+            ? 'ಉಳಿಸುವ ಮೊದಲು ಕನಿಷ್ಠ ಒಬ್ಬ ವಿದ್ಯಾರ್ಥಿಯ ಅಂಕಗಳನ್ನು ನಮೂದಿಸಿ.'
+            : 'Enter marks for at least one student before saving.'
           : language === 'kn'
-            ? `ತರಗತಿ ${selectedClass}-${selectedSection} (${selectedSubject}) ಅಂಕಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ.${skippedIncomplete ? ` ಪೂರ್ಣ ಅಂಕಗಳಿಲ್ಲದ ${skippedIncomplete} ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ.` : ''}`
-            : `Marks for Class ${selectedClass}-${selectedSection} (${selectedSubject}) were saved.${skippedIncomplete ? ` Skipped ${skippedIncomplete} student(s) without complete marks.` : ''}`,
+            ? `ತರಗತಿ ${selectedClass}-${selectedSection} (${selectedSubject}) ${recordsToSave.length} ವಿದ್ಯಾರ್ಥಿಗಳ ಅಂಕಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ.`
+            : `Saved & synced marks for ${recordsToSave.length} student(s) in Class ${selectedClass}-${selectedSection} (${selectedSubject}).${skippedBlank ? ` (${skippedBlank} blank row(s) skipped)` : ''}`,
         noMarksSaved ? 'error' : 'success'
       );
     } catch (err) {
@@ -794,48 +931,72 @@ export default function MarksEntryPage() {
   const handleSaveCoCurricular = async (studentList?: any[]) => {
     if (!currentSchool) return;
     setIsSaving(true);
-    let count = 0;
-    const targetStudents = studentList || (activeStudents.length > 0 ? activeStudents : schoolActiveStudents);
-    for (const st of targetStudents) {
-      const g = coGrades[st.id] || { daihika: 'A', moulya: 'A+', kaaryanubhava: 'A', kala: 'A' };
-      await saveCoCurricularGrade({
-        school_id: currentSchool.id,
-        student_id: st.id,
-        academic_year: academicYear,
-        class_number: st.class_number,
-        daihika_arogya: g.daihika,
-        moulya: g.moulya,
-        kaaryanubhava: g.kaaryanubhava,
-        kala: g.kala,
-        updated_by: currentUser?.name || 'School Admin',
+    try {
+      const targetStudents = studentList || (activeStudents.length > 0 ? activeStudents : schoolActiveStudents);
+      const batch = targetStudents.map((st) => {
+        const g = coGrades[st.id] || { daihika: 'A', moulya: 'A+', kaaryanubhava: 'A', kala: 'A' };
+        return {
+          school_id: currentSchool.id,
+          student_id: st.id,
+          academic_year: academicYear,
+          class_number: st.class_number,
+          daihika_arogya: g.daihika,
+          moulya: g.moulya,
+          kaaryanubhava: g.kaaryanubhava,
+          kala: g.kala,
+          updated_by: currentUser?.name || 'School Admin',
+        };
       });
-      count++;
+      await saveCoCurricularGradesBatch(batch);
+      setHasUnsavedChanges(false);
+      setLastSavedTime(new Date().toLocaleTimeString());
+      setCoCurricularModalOpen(false);
+      triggerSaveNotification(
+        language === 'kn' ? 'ಪಠ್ಯೇತರ ಚಟುವಟಿಕೆಗಳ ಗ್ರೇಡ್ ಉಳಿಸಲಾಗಿದೆ!' : 'Co-Curricular Grades Saved!',
+        language === 'kn'
+          ? `${batch.length} ವಿದ್ಯಾರ್ಥಿಗಳ ಪಠ್ಯೇತರ ಗ್ರೇಡ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ ಮತ್ತು ಕ್ಲೌಡ್‌ಗೆ ಸಿಂಕ್ ಮಾಡಲಾಗಿದೆ.`
+          : `Co-curricular grades saved and synced for ${batch.length} student(s).`
+      );
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
-    setHasUnsavedChanges(false);
-    setLastSavedTime(new Date().toLocaleTimeString());
-    setCoCurricularModalOpen(false);
-    triggerSaveNotification(
-      language === 'kn' ? 'ಪಠ್ಯೇತರ ಚಟುವಟಿಕೆಗಳ ಗ್ರೇಡ್ ಉಳಿಸಲಾಗಿದೆ!' : 'Co-Curricular Grades Saved!',
-      language === 'kn'
-        ? `${count} ವಿದ್ಯಾರ್ಥಿಗಳ ಪಠ್ಯೇತರ ಗ್ರೇಡ್‌ಗಳನ್ನು ಸ್ಥಳೀಯವಾಗಿ ಉಳಿಸಲಾಗಿದೆ ಮತ್ತು ಕ್ಲೌಡ್ ಸಿಂಕ್‌ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ.`
-        : `Co-curricular grades successfully saved for ${count} student(s) and queued for Cloud sync.`
-    );
   };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300 relative">
       {/* Prominent, readable Save Notification Banner (stays visible for 6 full seconds) */}
       {saveNotification?.show && (
-        <div className="fixed top-5 right-5 z-50 max-w-md w-full p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-500 dark:border-emerald-500 shadow-2xl animate-in slide-in-from-top-4 duration-300 flex items-start gap-3.5">
-          <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5">
-            <CheckCircle className="w-5 h-5 text-emerald-600" />
+        <div
+          className={`fixed top-5 right-5 z-50 max-w-md w-full p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 shadow-2xl animate-in slide-in-from-top-4 duration-300 flex items-start gap-3.5 ${
+            saveNotification.type === 'error'
+              ? 'border-rose-500'
+              : 'border-emerald-500'
+          }`}
+        >
+          <div
+            className={`p-2 rounded-xl shrink-0 mt-0.5 ${
+              saveNotification.type === 'error'
+                ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            {saveNotification.type === 'error' ? (
+              <AlertTriangle className="w-5 h-5 text-rose-600" />
+            ) : (
+              <CheckCircle className="w-5 h-5 text-emerald-600" />
+            )}
           </div>
           <div className="flex-1">
             <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
               {saveNotification.title}
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Saved (6s)
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  saveNotification.type === 'error'
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                }`}
+              >
+                {saveNotification.type === 'error' ? 'Notice (6s)' : 'Saved (6s)'}
               </span>
             </h4>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
@@ -1017,8 +1178,13 @@ export default function MarksEntryPage() {
                 <button
                   key={clsSec}
                   onClick={() => {
-                    setSelectedClass(Number(cls));
+                    const nextCls = Number(cls);
+                    setSelectedClass(nextCls);
                     setSelectedSection(sec);
+                    const subjs = getStandardSubjects(nextCls);
+                    if (!subjs.includes(selectedSubject)) {
+                      setSelectedSubject(subjs[0]);
+                    }
                   }}
                   className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-[#16284F] dark:text-[#2563EB] font-bold hover:bg-[#16284F] hover:text-white transition-all shadow-sm cursor-pointer"
                 >

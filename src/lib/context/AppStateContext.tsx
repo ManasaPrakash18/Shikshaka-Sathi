@@ -63,7 +63,9 @@ interface AppStateContextType {
   ) => Promise<void>;
   // Marks Actions
   saveAssessmentMark: (record: Omit<AssessmentRecord, 'id' | 'updated_at'>) => Promise<AssessmentRecord>;
+  saveAssessmentMarksBatch: (records: Omit<AssessmentRecord, 'id' | 'updated_at'>[]) => Promise<AssessmentRecord[]>;
   saveCoCurricularGrade: (record: Omit<CoCurricularGradeRecord, 'id' | 'updated_at'>) => Promise<void>;
+  saveCoCurricularGradesBatch: (records: Omit<CoCurricularGradeRecord, 'id' | 'updated_at'>[]) => Promise<void>;
   // Calendar Actions
   addCalendarEvent: (event: Omit<AcademicCalendarEvent, 'id'>) => Promise<void>;
   deleteCalendarEvent: (id: string) => Promise<void>;
@@ -422,90 +424,143 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  // 5. SAVE ASSESSMENT MARKS
-  const saveAssessmentMark = async (
-    record: Omit<AssessmentRecord, 'id' | 'updated_at'>
-  ): Promise<AssessmentRecord> => {
-    let existingIndex = state.assessments.findIndex(
-      (a) =>
-        a.school_id === record.school_id &&
-        a.academic_year === record.academic_year &&
-        a.student_id === record.student_id &&
-        a.subject_name === record.subject_name &&
-        a.assessment_type === record.assessment_type
-    );
+  // 5. SAVE ASSESSMENT MARKS (ATOMIC BATCH + SINGLE-RECORD DELEGATE)
+  const saveAssessmentMarksBatch = async (
+    records: Omit<AssessmentRecord, 'id' | 'updated_at'>[]
+  ): Promise<AssessmentRecord[]> => {
+    if (records.length === 0) return [];
+    const now = Date.now();
+    const isoNow = new Date(now).toISOString();
+    const savedRecords: AssessmentRecord[] = [];
 
-    const fullRecord: AssessmentRecord = {
-      ...record,
-      id:
-        existingIndex !== -1
-          ? state.assessments[existingIndex].id
-          : `mrk_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      updated_at: new Date().toISOString(),
-    };
-
-    await persistAndNotify((prev) => {
+    const nextState = await erpLocalDB.updateState((prev) => {
       const assessmentsCopy = [...prev.assessments];
-      if (existingIndex !== -1) {
-        assessmentsCopy[existingIndex] = fullRecord;
-      } else {
-        assessmentsCopy.push(fullRecord);
-      }
+      const getMarkKey = (a: Pick<AssessmentRecord, 'school_id' | 'academic_year' | 'student_id' | 'subject_name' | 'assessment_type'>) =>
+        `${a.school_id}__${a.academic_year}__${a.student_id}__${a.subject_name}__${a.assessment_type}`;
+
+      const indexByKey = new Map<string, number>();
+      assessmentsCopy.forEach((a, idx) => indexByKey.set(getMarkKey(a), idx));
+
+      records.forEach((record, idx) => {
+        const key = getMarkKey(record);
+        const existingIdx = indexByKey.get(key);
+        const existing = existingIdx !== undefined ? assessmentsCopy[existingIdx] : undefined;
+        const fullRecord: AssessmentRecord = {
+          ...record,
+          id: existing?.id || `mrk_${now}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
+          updated_at: isoNow,
+        };
+
+        if (existingIdx !== undefined) {
+          assessmentsCopy[existingIdx] = fullRecord;
+        } else {
+          indexByKey.set(key, assessmentsCopy.length);
+          assessmentsCopy.push(fullRecord);
+        }
+        savedRecords.push(fullRecord);
+      });
+
       return { ...prev, assessments: assessmentsCopy };
     });
 
-    await syncEngine.enqueueOperation({
-      idempotency_key: `mark_${fullRecord.student_id}_${fullRecord.subject_name}_${fullRecord.assessment_type}`,
-      school_id: fullRecord.school_id,
-      user_id: fullRecord.updated_by,
-      entity_type: 'marks',
-      record_id: fullRecord.id,
-      operation_type: 'UPDATE',
-      data: fullRecord,
-    });
+    setState(nextState);
 
-    return fullRecord;
-  };
-
-  // 6. SAVE CO-CURRICULAR GRADES
-  const saveCoCurricularGrade = async (
-    record: Omit<CoCurricularGradeRecord, 'id' | 'updated_at'>
-  ): Promise<void> => {
-    let existingIndex = state.coCurricular.findIndex(
-      (c) =>
-        c.school_id === record.school_id &&
-        c.academic_year === record.academic_year &&
-        c.student_id === record.student_id
+    await syncEngine.enqueueOperations(
+      savedRecords.map((fullRecord) => ({
+        idempotency_key: `mark_${fullRecord.student_id}_${fullRecord.subject_name}_${fullRecord.assessment_type}_${now}`,
+        school_id: fullRecord.school_id,
+        user_id: fullRecord.updated_by,
+        entity_type: 'marks' as const,
+        record_id: fullRecord.id,
+        operation_type: 'UPDATE' as const,
+        data: fullRecord,
+      }))
     );
 
-    const fullRecord: CoCurricularGradeRecord = {
-      ...record,
-      id:
-        existingIndex !== -1
-          ? state.coCurricular[existingIndex].id
-          : `cc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      updated_at: new Date().toISOString(),
-    };
+    if (typeof window !== 'undefined' && navigator.onLine && isSupabaseConfigured()) {
+      try {
+        await syncEngine.flushSync();
+        const fresh = await erpLocalDB.loadState();
+        setState(fresh);
+      } catch {}
+    }
 
-    await persistAndNotify((prev) => {
+    return savedRecords;
+  };
+
+  const saveAssessmentMark = async (
+    record: Omit<AssessmentRecord, 'id' | 'updated_at'>
+  ): Promise<AssessmentRecord> => {
+    const [saved] = await saveAssessmentMarksBatch([record]);
+    return saved;
+  };
+
+  // 6. SAVE CO-CURRICULAR GRADES (ATOMIC BATCH + SINGLE-RECORD DELEGATE)
+  const saveCoCurricularGradesBatch = async (
+    records: Omit<CoCurricularGradeRecord, 'id' | 'updated_at'>[]
+  ): Promise<void> => {
+    if (records.length === 0) return;
+    const now = Date.now();
+    const isoNow = new Date(now).toISOString();
+    const savedRecords: CoCurricularGradeRecord[] = [];
+
+    const nextState = await erpLocalDB.updateState((prev) => {
       const coCurricularCopy = [...prev.coCurricular];
-      if (existingIndex !== -1) {
-        coCurricularCopy[existingIndex] = fullRecord;
-      } else {
-        coCurricularCopy.push(fullRecord);
-      }
+      const getCCKey = (c: Pick<CoCurricularGradeRecord, 'school_id' | 'academic_year' | 'student_id'>) =>
+        `${c.school_id}__${c.academic_year}__${c.student_id}`;
+
+      const indexByKey = new Map<string, number>();
+      coCurricularCopy.forEach((c, idx) => indexByKey.set(getCCKey(c), idx));
+
+      records.forEach((record, idx) => {
+        const key = getCCKey(record);
+        const existingIdx = indexByKey.get(key);
+        const existing = existingIdx !== undefined ? coCurricularCopy[existingIdx] : undefined;
+        const fullRecord: CoCurricularGradeRecord = {
+          ...record,
+          id: existing?.id || `cc_${now}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
+          updated_at: isoNow,
+        };
+
+        if (existingIdx !== undefined) {
+          coCurricularCopy[existingIdx] = fullRecord;
+        } else {
+          indexByKey.set(key, coCurricularCopy.length);
+          coCurricularCopy.push(fullRecord);
+        }
+        savedRecords.push(fullRecord);
+      });
+
       return { ...prev, coCurricular: coCurricularCopy };
     });
 
-    await syncEngine.enqueueOperation({
-      idempotency_key: `cc_${fullRecord.student_id}_${fullRecord.academic_year}`,
-      school_id: fullRecord.school_id,
-      user_id: fullRecord.updated_by,
-      entity_type: 'cocurricular',
-      record_id: fullRecord.id,
-      operation_type: 'UPDATE',
-      data: fullRecord,
-    });
+    setState(nextState);
+
+    await syncEngine.enqueueOperations(
+      savedRecords.map((fullRecord) => ({
+        idempotency_key: `cc_${fullRecord.student_id}_${fullRecord.academic_year}_${now}`,
+        school_id: fullRecord.school_id,
+        user_id: fullRecord.updated_by,
+        entity_type: 'cocurricular' as const,
+        record_id: fullRecord.id,
+        operation_type: 'UPDATE' as const,
+        data: fullRecord,
+      }))
+    );
+
+    if (typeof window !== 'undefined' && navigator.onLine && isSupabaseConfigured()) {
+      try {
+        await syncEngine.flushSync();
+        const fresh = await erpLocalDB.loadState();
+        setState(fresh);
+      } catch {}
+    }
+  };
+
+  const saveCoCurricularGrade = async (
+    record: Omit<CoCurricularGradeRecord, 'id' | 'updated_at'>
+  ): Promise<void> => {
+    await saveCoCurricularGradesBatch([record]);
   };
 
   // 7. CALENDAR ACTIONS
@@ -1027,7 +1082,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         importStudents,
         promoteStudents,
         saveAssessmentMark,
+        saveAssessmentMarksBatch,
         saveCoCurricularGrade,
+        saveCoCurricularGradesBatch,
         addCalendarEvent,
         deleteCalendarEvent,
         importCalendarEvents,

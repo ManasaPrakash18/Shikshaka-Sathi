@@ -292,8 +292,18 @@ class SyncEngine {
         const studentUpsertOps = pendingOps.filter(
           (op) => op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
         );
+        const marksUpsertOps = pendingOps.filter(
+          (op) => op.entity_type === 'marks' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+        );
+        const ccUpsertOps = pendingOps.filter(
+          (op) => op.entity_type === 'cocurricular' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+        );
         const otherOps = pendingOps.filter(
-          (op) => !(op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE'))
+          (op) =>
+            !(
+              (op.entity_type === 'students' || op.entity_type === 'marks' || op.entity_type === 'cocurricular') &&
+              (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+            )
         );
 
         const queuePromises: Promise<void>[] = [];
@@ -315,6 +325,89 @@ class SyncEngine {
                   op.status = 'FAILED';
                   op.retry_count = (op.retry_count || 0) + 1;
                 }
+              }
+            })()
+          );
+        }
+
+        if (marksUpsertOps.length > 0) {
+          queuePromises.push(
+            (async () => {
+              const markMap = new Map<string, any>();
+              marksUpsertOps.forEach((op) => {
+                const payload = formatForSupabase('assessment_records', op.data);
+                if (!payload || !payload.student_id) return;
+                const key = `${payload.school_id}_${payload.academic_year}_${payload.student_id}_${payload.subject_name}_${payload.assessment_type}`;
+                markMap.set(key, payload);
+              });
+              const dedupedMarks = Array.from(markMap.values());
+              const chunks: any[][] = [];
+              for (let i = 0; i < dedupedMarks.length; i += 50) {
+                chunks.push(dedupedMarks.slice(i, i + 50));
+              }
+              const syncedKeys = new Set<string>();
+              await Promise.all(
+                chunks.map(async (chunk) => {
+                  const { error } = await client.from('assessment_records').upsert(chunk, {
+                    onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
+                  });
+                  if (!error) {
+                    chunk.forEach((m) =>
+                      syncedKeys.add(`${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`)
+                    );
+                  } else {
+                    for (const m of chunk) {
+                      const { error: rowErr } = await client.from('assessment_records').upsert(m, {
+                        onConflict: 'school_id,academic_year,student_id,subject_name,assessment_type',
+                      });
+                      if (!rowErr) {
+                        syncedKeys.add(`${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`);
+                      } else {
+                        errors.push(`marks: ${rowErr.message}`);
+                      }
+                    }
+                  }
+                })
+              );
+              for (const op of marksUpsertOps) {
+                const p = formatForSupabase('assessment_records', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`;
+                if (syncedKeys.has(key)) {
+                  op.status = 'SYNCED';
+                  syncedCount++;
+                } else {
+                  op.status = 'FAILED';
+                  op.retry_count = (op.retry_count || 0) + 1;
+                }
+              }
+            })()
+          );
+        }
+
+        if (ccUpsertOps.length > 0) {
+          queuePromises.push(
+            (async () => {
+              const ccMap = new Map<string, any>();
+              ccUpsertOps.forEach((op) => {
+                const payload = formatForSupabase('co_curricular_grades', op.data);
+                if (!payload || !payload.student_id) return;
+                ccMap.set(`${payload.school_id}_${payload.academic_year}_${payload.student_id}`, payload);
+              });
+              const dedupedCC = Array.from(ccMap.values());
+              const { error } = await client.from('co_curricular_grades').upsert(dedupedCC, {
+                onConflict: 'school_id,academic_year,student_id',
+              });
+              if (!error) {
+                ccUpsertOps.forEach((op) => {
+                  op.status = 'SYNCED';
+                  syncedCount++;
+                });
+              } else {
+                errors.push(`cocurricular: ${error.message}`);
+                ccUpsertOps.forEach((op) => {
+                  op.status = 'FAILED';
+                  op.retry_count = (op.retry_count || 0) + 1;
+                });
               }
             })()
           );
@@ -995,21 +1088,54 @@ class SyncEngine {
           counts.students = normalizedStudents.length;
         }
 
-        // 4. Assessment Records
+        // 4. Assessment Records (preserve local component breakdown when cloud only stores totals)
         const { data: marksData, error: mErr } = marksRes;
         if (!mErr && marksData && marksData.length > 0) {
-          const existingIds = new Set(marksData.map((m: any) => m.id));
-          const kept = currentState.assessments.filter((m) => !existingIds.has(m.id));
-          currentState.assessments = [...marksData, ...kept];
+          const getMarkKey = (m: any) =>
+            `${m.school_id}_${m.academic_year}_${m.student_id}_${m.subject_name}_${m.assessment_type}`;
+          const localByKey = new Map<string, any>();
+          const localById = new Map<string, any>();
+          (currentState.assessments || []).forEach((m: any) => {
+            localById.set(m.id, m);
+            localByKey.set(getMarkKey(m), m);
+          });
+
+          const mergedMarksMap = new Map<string, any>();
+          marksData.forEach((cloudMark: any) => {
+            const key = getMarkKey(cloudMark);
+            const localMatch = localById.get(cloudMark.id) || localByKey.get(key);
+            const merged = {
+              ...cloudMark,
+              primary_fa: cloudMark.primary_fa ?? localMatch?.primary_fa,
+              primary_sa: cloudMark.primary_sa ?? localMatch?.primary_sa,
+              high_school_fa: cloudMark.high_school_fa ?? localMatch?.high_school_fa,
+              high_school_sa: cloudMark.high_school_sa ?? localMatch?.high_school_sa,
+            };
+            mergedMarksMap.set(key, merged);
+          });
+
+          (currentState.assessments || []).forEach((localMark: any) => {
+            const key = getMarkKey(localMark);
+            if (!mergedMarksMap.has(key)) {
+              mergedMarksMap.set(key, localMark);
+            }
+          });
+
+          currentState.assessments = Array.from(mergedMarksMap.values());
           counts.assessments = marksData.length;
         }
 
         // 5. Co-Curricular
         const { data: ccData, error: ccErr } = ccRes;
         if (!ccErr && ccData && ccData.length > 0) {
-          const existingIds = new Set(ccData.map((c: any) => c.id));
-          const kept = currentState.coCurricular.filter((c) => !existingIds.has(c.id));
-          currentState.coCurricular = [...ccData, ...kept];
+          const getCCKey = (c: any) => `${c.school_id}_${c.academic_year}_${c.student_id}`;
+          const ccMap = new Map<string, any>();
+          ccData.forEach((c: any) => ccMap.set(getCCKey(c), c));
+          (currentState.coCurricular || []).forEach((c: any) => {
+            const k = getCCKey(c);
+            if (!ccMap.has(k)) ccMap.set(k, c);
+          });
+          currentState.coCurricular = Array.from(ccMap.values());
           counts.coCurricular = ccData.length;
         }
 
@@ -1291,19 +1417,35 @@ function formatForSupabase(tableName: string, data: any): any {
 
   if (tableName === 'assessment_records') {
     return {
-      id: data.id,
-      school_id: data.school_id,
-      student_id: data.student_id,
-      academic_year: data.academic_year,
-      class_number: Number(data.class_number),
-      section: data.section || 'A',
-      subject_name: data.subject_name,
-      assessment_type: data.assessment_type || data.assessment_code,
+      id: clampVarchar(data.id, 100),
+      school_id: clampVarchar(data.school_id, 100),
+      student_id: clampVarchar(data.student_id, 100),
+      academic_year: clampVarchar(data.academic_year || '2026-27', 20),
+      class_number: Number(data.class_number) || 1,
+      section: clampVarchar(data.section || 'A', 10),
+      subject_name: clampVarchar(data.subject_name, 100),
+      assessment_type: clampVarchar(data.assessment_type || data.assessment_code, 20),
       total_marks: Number(data.total_marks ?? data.marks_obtained ?? 0),
       max_marks: Number(data.max_marks ?? 50),
-      grade: data.grade || 'B',
+      grade: clampVarchar(data.grade || 'B', 5),
       attendance_count: Number(data.attendance_count || 0),
-      updated_by: data.updated_by || data.entered_by || 'Faculty',
+      updated_by: clampVarchar(data.updated_by || data.entered_by || 'Faculty', 150),
+      updated_at: data.updated_at || new Date().toISOString(),
+    };
+  }
+
+  if (tableName === 'co_curricular_grades') {
+    return {
+      id: clampVarchar(data.id, 100),
+      school_id: clampVarchar(data.school_id, 100),
+      student_id: clampVarchar(data.student_id, 100),
+      academic_year: clampVarchar(data.academic_year || '2026-27', 20),
+      class_number: Number(data.class_number) || 1,
+      daihika_arogya: clampVarchar(data.daihika_arogya || 'A', 5),
+      moulya: clampVarchar(data.moulya || 'A', 5),
+      kaaryanubhava: clampVarchar(data.kaaryanubhava || 'A', 5),
+      kala: clampVarchar(data.kala || 'A', 5),
+      updated_by: clampNullableVarchar(data.updated_by || 'Faculty', 150),
       updated_at: data.updated_at || new Date().toISOString(),
     };
   }
