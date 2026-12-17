@@ -176,13 +176,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const persistAndNotify = useCallback(async (updater: (prev: ERPStorageState) => ERPStorageState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      erpLocalDB.persistState(next);
-      // Automatically sync changes to Supabase Cloud in background when connected to internet
-      syncEngine.scheduleAutoSync();
-      return next;
-    });
+    const nextState = await erpLocalDB.updateState(updater);
+    setState(nextState);
+    // Automatically sync changes to Supabase Cloud in background when connected to internet
+    syncEngine.scheduleAutoSync();
   }, []);
 
   // 1. ADD STUDENT
@@ -308,28 +305,39 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const importStudents = async (
     studentsList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[]
   ): Promise<number> => {
+    const now = Date.now();
+    const isoNow = new Date(now).toISOString();
     const created: Student[] = studentsList.map((s, idx) => ({
       ...s,
-      id: `std_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      id: `std_${now}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+      created_at: isoNow,
+      updated_at: isoNow,
     }));
 
-    await persistAndNotify((prev) => ({
+    const nextState = await erpLocalDB.updateState((prev) => ({
       ...prev,
       students: [...created, ...prev.students],
     }));
+    setState(nextState);
 
-    for (const st of created) {
-      await syncEngine.enqueueOperation({
+    await syncEngine.enqueueOperations(
+      created.map((st) => ({
         idempotency_key: `import_student_${st.id}`,
         school_id: st.school_id,
         user_id: 'school_admin',
-        entity_type: 'students',
+        entity_type: 'students' as const,
         record_id: st.id,
-        operation_type: 'CREATE',
+        operation_type: 'CREATE' as const,
         data: st,
-      });
+      }))
+    );
+
+    if (typeof window !== 'undefined' && navigator.onLine && isSupabaseConfigured()) {
+      try {
+        await syncEngine.flushSync();
+        const fresh = await erpLocalDB.loadState();
+        setState(fresh);
+      } catch {}
     }
 
     return created.length;

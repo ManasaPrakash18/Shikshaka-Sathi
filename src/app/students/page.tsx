@@ -1578,6 +1578,7 @@ function ExcelImportModal({
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [invalidCount, setInvalidCount] = useState(0);
   const [invalidReasons, setInvalidReasons] = useState<string[]>([]);
+  const [isImporting, setIsImporting] = useState(false);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1593,11 +1594,14 @@ function ExcelImportModal({
     );
     setFileData(data);
 
+    const isRealIdentifier = (val: string) =>
+      Boolean(val) && !['0', '-', '--', 'NA', 'N/A', 'NIL', 'NONE', 'NULL'].includes(val);
+
     const existingAdmSet = new Set(
-      existingStudents.map((s) => s.admission_no.trim().toUpperCase()).filter(Boolean)
+      existingStudents.map((s) => s.admission_no.trim().toUpperCase()).filter(isRealIdentifier)
     );
     const existingSatsSet = new Set(
-      existingStudents.map((s) => (s.sats_no || '').trim().toUpperCase()).filter(Boolean)
+      existingStudents.map((s) => (s.sats_no || '').trim().toUpperCase()).filter(isRealIdentifier)
     );
 
     const validList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[] = [];
@@ -1640,17 +1644,27 @@ function ExcelImportModal({
         return;
       }
 
-      const admNo = explicitAdmNo || `ADM/${academicYear}/${idx + 101}`;
+      let admNo = explicitAdmNo;
+      if (!admNo) {
+        let seq = idx + 101;
+        while (existingAdmSet.has(`ADM/${academicYear}/${seq}`.toUpperCase())) {
+          seq++;
+        }
+        admNo = `ADM/${academicYear}/${seq}`;
+      }
       const admKey = admNo.trim().toUpperCase();
       const satsKey = satsNo.trim().toUpperCase();
 
-      if ((explicitAdmNo && existingAdmSet.has(admKey)) || (satsKey && existingSatsSet.has(satsKey))) {
+      if (
+        (isRealIdentifier(explicitAdmNo.toUpperCase()) && existingAdmSet.has(admKey)) ||
+        (isRealIdentifier(satsKey) && existingSatsSet.has(satsKey))
+      ) {
         dups++;
         return;
       }
 
       existingAdmSet.add(admKey);
-      if (satsKey) existingSatsSet.add(satsKey);
+      if (isRealIdentifier(satsKey)) existingSatsSet.add(satsKey);
 
       const category = normalizeImportedCategory(pickStringCell(row, ['Category', 'Social Category', 'category']));
       const rawAdmissionDate = pickRawCell(row, ['Admission Date', 'DOA', 'admission_date']);
@@ -1818,15 +1832,29 @@ function ExcelImportModal({
         )}
 
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <button onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
+          <button
+            onClick={onClose}
+            disabled={isImporting}
+            className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 disabled:opacity-50"
+          >
             Cancel
           </button>
           <button
-            onClick={() => onImportSuccess(parsedStudents)}
-            disabled={parsedStudents.length === 0}
-            className="px-5 py-2 rounded-xl bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold disabled:opacity-50"
+            onClick={async () => {
+              if (parsedStudents.length === 0 || isImporting) return;
+              setIsImporting(true);
+              try {
+                await onImportSuccess(parsedStudents);
+              } finally {
+                setIsImporting(false);
+              }
+            }}
+            disabled={parsedStudents.length === 0 || isImporting}
+            className="px-5 py-2 rounded-xl bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold disabled:opacity-50 cursor-pointer"
           >
-            Commit {parsedStudents.length} Students
+            {isImporting
+              ? `Importing & Syncing ${parsedStudents.length} Students...`
+              : `Commit ${parsedStudents.length} Students`}
           </button>
         </div>
       </div>

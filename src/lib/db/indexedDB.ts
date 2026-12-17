@@ -162,6 +162,7 @@ export function getInitialState(): ERPStorageState {
 class ERPLocalDB {
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   private loadPromise: Promise<ERPStorageState> | null = null;
+  private writeQueue: Promise<unknown> = Promise.resolve();
   private state: ERPStorageState | null = null;
   private listeners: ((state: ERPStorageState) => void)[] = [];
   private broadcastChannel: BroadcastChannel | null = null;
@@ -423,6 +424,20 @@ class ERPLocalDB {
     }
   }
 
+  public async updateState(
+    updater: (prev: ERPStorageState) => ERPStorageState,
+    broadcast = true
+  ): Promise<ERPStorageState> {
+    const task = this.writeQueue.then(async () => {
+      const current = await this.loadState();
+      const next = updater(current);
+      await this.persistState(next, broadcast);
+      return next;
+    });
+    this.writeQueue = task.catch(() => {});
+    return task;
+  }
+
   public async persistState(newState: ERPStorageState, broadcast = true): Promise<void> {
     this.state = newState;
     if (typeof window === 'undefined') return;
@@ -437,9 +452,36 @@ class ERPLocalDB {
     try {
       const db = await this.initDB();
       if (db) {
-        const tx = db.transaction('app_data', 'readwrite');
-        const store = tx.objectStore('app_data');
-        store.put({ key: 'root_state', data: newState });
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          };
+          const timer = setTimeout(finish, 1500);
+          try {
+            const tx = db.transaction('app_data', 'readwrite');
+            const store = tx.objectStore('app_data');
+            store.put({ key: 'root_state', data: newState });
+            tx.oncomplete = () => {
+              clearTimeout(timer);
+              finish();
+            };
+            tx.onerror = () => {
+              clearTimeout(timer);
+              finish();
+            };
+            tx.onabort = () => {
+              clearTimeout(timer);
+              finish();
+            };
+          } catch {
+            clearTimeout(timer);
+            finish();
+          }
+        });
       }
     } catch (err) {
       console.warn('IndexedDB write error:', err);

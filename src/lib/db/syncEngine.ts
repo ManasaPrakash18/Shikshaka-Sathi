@@ -29,6 +29,7 @@ class SyncEngine {
   private lastSyncError: string | null = null;
   private listeners: Set<StatusListener> = new Set();
   private isSyncing: boolean = false;
+  private activeSyncPromise: Promise<{ success: boolean; syncedCount: number; errors: string[] }> | null = null;
   private autoSyncTimer: any = null;
 
   constructor() {
@@ -105,21 +106,24 @@ class SyncEngine {
     }, delayMs);
   }
 
-  public async enqueueOperation(
-    op: Omit<SyncOperation, 'op_id' | 'timestamp' | 'status' | 'retry_count'>
-  ): Promise<SyncOperation> {
-    const op_id = `op_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    const fullOp: SyncOperation = {
+  public async enqueueOperations(
+    ops: Omit<SyncOperation, 'op_id' | 'timestamp' | 'status' | 'retry_count'>[]
+  ): Promise<SyncOperation[]> {
+    if (ops.length === 0) return [];
+    const now = Date.now();
+    const isoNow = new Date(now).toISOString();
+    const fullOps: SyncOperation[] = ops.map((op, idx) => ({
       ...op,
-      op_id,
-      timestamp: new Date().toISOString(),
+      op_id: `op_${now}_${idx}_${Math.random().toString(36).substring(2, 8)}`,
+      timestamp: isoNow,
       status: 'PENDING',
       retry_count: 0,
-    };
+    }));
 
-    const state = await erpLocalDB.loadState();
-    state.syncQueue.push(fullOp);
-    await erpLocalDB.persistState(state);
+    await erpLocalDB.updateState((latest) => ({
+      ...latest,
+      syncQueue: [...(latest.syncQueue || []), ...fullOps],
+    }));
 
     if (this.getStatus().isOnline && isSupabaseConfigured()) {
       this.scheduleAutoSync(400);
@@ -128,7 +132,14 @@ class SyncEngine {
       this.notify();
     }
 
-    return fullOp;
+    return fullOps;
+  }
+
+  public async enqueueOperation(
+    op: Omit<SyncOperation, 'op_id' | 'timestamp' | 'status' | 'retry_count'>
+  ): Promise<SyncOperation> {
+    const [created] = await this.enqueueOperations([op]);
+    return created;
   }
 
   /**
@@ -232,8 +243,15 @@ class SyncEngine {
     }
   }
 
+  public async flushSync(): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
+    if (this.activeSyncPromise) {
+      await this.activeSyncPromise.catch(() => {});
+    }
+    return this.triggerAutoSync();
+  }
+
   public async triggerAutoSync(): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
-    if (this.isSyncing) return { success: true, syncedCount: 0, errors: [] };
+    if (this.activeSyncPromise) return this.activeSyncPromise;
     const status = this.getStatus();
 
     if (!status.isOnline) {
@@ -248,19 +266,46 @@ class SyncEngine {
       return { success: true, syncedCount: 0, errors: [] };
     }
 
-    this.isSyncing = true;
-    this.syncState = 'SAVING';
-    this.notify();
+    const runSync = async (): Promise<{ success: boolean; syncedCount: number; errors: string[] }> => {
+      this.isSyncing = true;
+      this.syncState = 'SAVING';
+      this.notify();
 
-    const errors: string[] = [];
-    let syncedCount = 0;
+      const errors: string[] = [];
+      let syncedCount = 0;
 
-    try {
+      try {
       const state = await erpLocalDB.loadState();
       const pendingOps = state.syncQueue.filter((op) => op.status === 'PENDING' || op.status === 'FAILED');
       const client = getSupabaseClient();
 
-      for (const op of pendingOps) {
+      // Batch pending student CREATE/UPDATE ops in chunks for fast, reliable cloud sync
+      const studentUpsertOps = pendingOps.filter(
+        (op) => op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+      );
+      const otherOps = pendingOps.filter(
+        (op) => !(op.entity_type === 'students' && (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE'))
+      );
+
+      if (studentUpsertOps.length > 0) {
+        const studentPayloads = studentUpsertOps
+          .map((op) => formatForSupabase('students', op.data))
+          .filter((row) => row && row.id);
+        const batchRes = await upsertStudentsResilient(client, studentPayloads);
+        errors.push(...batchRes.errors);
+
+        for (const op of studentUpsertOps) {
+          if (batchRes.syncedIds.has(op.record_id)) {
+            op.status = 'SYNCED';
+            syncedCount++;
+          } else {
+            op.status = 'FAILED';
+            op.retry_count = (op.retry_count || 0) + 1;
+          }
+        }
+      }
+
+      for (const op of otherOps) {
         try {
           const tableName = getSupabaseTableName(op.entity_type);
           if (tableName === 'transfer_certificates') {
@@ -271,7 +316,7 @@ class SyncEngine {
           }
           const payload = formatForSupabase(tableName, op.data);
 
-          let res: { error: any } = { error: null };
+          const res: { error: any } = { error: null };
           if (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE') {
             const upsertOptions: any = {};
             if (tableName === 'assessment_records') {
@@ -305,9 +350,15 @@ class SyncEngine {
         }
       }
 
-      // Remove only successfully synced operations from queue
-      state.syncQueue = state.syncQueue.filter((op) => op.status !== 'SYNCED');
-      await erpLocalDB.persistState(state);
+      // Remove only synced operations atomically without overwriting concurrent local additions
+      const syncedOpIds = new Set(pendingOps.filter((op) => op.status === 'SYNCED').map((op) => op.op_id));
+      const failedOpsMap = new Map(pendingOps.filter((op) => op.status === 'FAILED').map((op) => [op.op_id, op]));
+      await erpLocalDB.updateState((latest) => ({
+        ...latest,
+        syncQueue: (latest.syncQueue || [])
+          .filter((op) => !syncedOpIds.has(op.op_id))
+          .map((op) => failedOpsMap.get(op.op_id) || op),
+      }));
 
       // Auto-upload local data to cloud in background
       const pushRes = await this.pushAllLocalDataToCloud();
@@ -341,16 +392,21 @@ class SyncEngine {
         syncedCount,
         errors,
       };
-    } catch (err: any) {
-      console.warn('Auto-sync caught error:', err?.message);
-      this.syncState = 'SYNC_FAILED';
-      this.lastSyncError = err?.message || 'Sync error';
-      this.notify();
-      return { success: false, syncedCount: 0, errors: [this.lastSyncError || 'Sync error'] };
-    } finally {
-      this.isSyncing = false;
-      this.notify();
-    }
+      } catch (err: any) {
+        console.warn('Auto-sync caught error:', err?.message);
+        this.syncState = 'SYNC_FAILED';
+        this.lastSyncError = err?.message || 'Sync error';
+        this.notify();
+        return { success: false, syncedCount: 0, errors: [this.lastSyncError || 'Sync error'] };
+      } finally {
+        this.isSyncing = false;
+        this.activeSyncPromise = null;
+        this.notify();
+      }
+    };
+
+    this.activeSyncPromise = runSync();
+    return this.activeSyncPromise;
   }
 
   /**
@@ -445,19 +501,11 @@ class SyncEngine {
         onProgress?.(`Uploading ${studentsToSync.length} student records...`);
         const formattedStudents = studentsToSync.map((st) => formatForSupabase('students', st));
 
-        let studentSuccess = true;
-        for (let i = 0; i < formattedStudents.length; i += 50) {
-          const chunk = formattedStudents.slice(i, i + 50);
-          const { error } = await client.from('students').upsert(chunk);
-          if (error) {
-            syncErrors.push(`students chunk: ${error.message}`);
-            studentSuccess = false;
-            break;
-          }
+        const batchRes = await upsertStudentsResilient(client, formattedStudents);
+        if (batchRes.errors.length > 0) {
+          syncErrors.push(...batchRes.errors.slice(0, 5));
         }
-        if (studentSuccess) {
-          counts.students = state.students.length;
-        }
+        counts.students = batchRes.syncedIds.size;
       }
 
       // 4. Assessment Records (Marks)
@@ -860,7 +908,7 @@ class SyncEngine {
       ] = await Promise.all([
         client.from('schools').select('*'),
         client.from('users').select('*'),
-        client.from('students').select('*'),
+        fetchAllCloudStudents(client),
         client.from('assessment_records').select('*'),
         client.from('co_curricular_grades').select('*'),
         client.from('former_students').select('*'),
@@ -871,154 +919,156 @@ class SyncEngine {
         client.from('school_achievements').select('*'),
       ]);
 
-      const deletedIds = getDeletedRecordIds();
-      const pendingDeleteIds = new Set(
-        (currentState.syncQueue || [])
-          .filter((op) => op.operation_type === 'DELETE')
-          .map((op) => op.record_id)
-      );
-      const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
+      await erpLocalDB.updateState((latestState) => {
+        const currentState: ERPStorageState = { ...latestState };
+        const deletedIds = getDeletedRecordIds();
+        const pendingDeleteIds = new Set(
+          (currentState.syncQueue || [])
+            .filter((op) => op.operation_type === 'DELETE')
+            .map((op) => op.record_id)
+        );
+        const isDeleted = (id: string) => deletedIds.has(id) || pendingDeleteIds.has(id);
 
-      // 1. Schools
-      const { data: schoolsData, error: sErr } = schoolsRes;
-      if (!sErr && schoolsData && schoolsData.length > 0) {
-        const cloudMap = new Map(schoolsData.map((s: any) => [s.id, s]));
-        const mergedSchools = currentState.schools.map((localSchool) => {
-          const cloudSchool = cloudMap.get(localSchool.id);
-          if (!cloudSchool) return localSchool;
-          cloudMap.delete(localSchool.id);
-          // If local has newer timestamp, keep local status and fields
-          const localTime = new Date(localSchool.updated_at || 0).getTime();
-          const cloudTime = new Date(cloudSchool.updated_at || 0).getTime();
-          return localTime >= cloudTime ? localSchool : { ...localSchool, ...cloudSchool };
-        });
-        // Append any new schools from cloud not present locally
-        for (const remainingCloudSchool of cloudMap.values()) {
-          mergedSchools.push(remainingCloudSchool as any);
+        // 1. Schools
+        const { data: schoolsData, error: sErr } = schoolsRes;
+        if (!sErr && schoolsData && schoolsData.length > 0) {
+          const cloudMap = new Map(schoolsData.map((s: any) => [s.id, s]));
+          const mergedSchools = currentState.schools.map((localSchool) => {
+            const cloudSchool = cloudMap.get(localSchool.id);
+            if (!cloudSchool) return localSchool;
+            cloudMap.delete(localSchool.id);
+            // If local has newer timestamp, keep local status and fields
+            const localTime = new Date(localSchool.updated_at || 0).getTime();
+            const cloudTime = new Date(cloudSchool.updated_at || 0).getTime();
+            return localTime >= cloudTime ? localSchool : { ...localSchool, ...cloudSchool };
+          });
+          // Append any new schools from cloud not present locally
+          for (const remainingCloudSchool of cloudMap.values()) {
+            mergedSchools.push(remainingCloudSchool as any);
+          }
+          currentState.schools = mergedSchools;
+          counts.schools = schoolsData.length;
         }
-        currentState.schools = mergedSchools;
-        counts.schools = schoolsData.length;
-      }
 
-      // 2. Users
-      const { data: rawUsersData, error: uErr } = usersRes;
-      if (!uErr && rawUsersData && rawUsersData.length > 0) {
-        const usersData = rawUsersData.filter(
-          (u: any) =>
-            !isDeleted(u.id) &&
-            u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
-            u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
-            u.id !== 'a0000000-0000-0000-0000-000000000001' &&
-            u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
-            u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
-            u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
-            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
-        );
-        const existingIds = new Set(usersData.map((u: any) => u.id));
-        const kept = currentState.users.filter(
-          (u) =>
-            !isDeleted(u.id) &&
-            !existingIds.has(u.id) &&
-            (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
-        );
-        currentState.users = [...usersData, ...kept];
-        counts.users = usersData.length;
-      }
+        // 2. Users
+        const { data: rawUsersData, error: uErr } = usersRes;
+        if (!uErr && rawUsersData && rawUsersData.length > 0) {
+          const usersData = rawUsersData.filter(
+            (u: any) =>
+              !isDeleted(u.id) &&
+              u.id !== '84b54247-a8a6-4fd5-be0b-741b98081f1f' &&
+              u.id !== '78b1c9e4-ebf3-4d8d-a6b5-6abcd7d8b62f' &&
+              u.id !== 'a0000000-0000-0000-0000-000000000001' &&
+              u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
+              u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
+              u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          );
+          const existingIds = new Set(usersData.map((u: any) => u.id));
+          const kept = currentState.users.filter(
+            (u) =>
+              !isDeleted(u.id) &&
+              !existingIds.has(u.id) &&
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+          );
+          currentState.users = [...usersData, ...kept];
+          counts.users = usersData.length;
+        }
 
-      // 3. Students
-      const { data: studentsData, error: stErr } = studentsRes;
-      if (!stErr && studentsData && studentsData.length > 0) {
-        // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
-        const normalizedStudents = studentsData
-          .filter((st: any) => !isDeleted(st.id))
-          .map((st: any) => ({
-            ...st,
-            medium_of_instruction: st.medium_of_instruction || st.medium || 'Kannada',
-            admission_date: st.admission_date || '2024-06-01',
-            cwsn: Boolean(st.cwsn),
-            class_number: Number(st.class_number),
-            status: st.status || 'ACTIVE',
-          }));
-        const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
-        const kept = currentState.students.filter((st) => !isDeleted(st.id) && !existingIds.has(st.id));
-        currentState.students = [...normalizedStudents, ...kept];
-        counts.students = normalizedStudents.length;
-      }
+        // 3. Students
+        const { data: studentsData, error: stErr } = studentsRes;
+        if (!stErr && studentsData && studentsData.length > 0) {
+          // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
+          const normalizedStudents = studentsData
+            .filter((st: any) => !isDeleted(st.id))
+            .map((st: any) => ({
+              ...st,
+              medium_of_instruction: st.medium_of_instruction || st.medium || 'Kannada',
+              admission_date: st.admission_date || '2024-06-01',
+              cwsn: Boolean(st.cwsn),
+              class_number: Number(st.class_number),
+              status: st.status || 'ACTIVE',
+            }));
+          const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
+          const kept = currentState.students.filter((st) => !isDeleted(st.id) && !existingIds.has(st.id));
+          currentState.students = [...normalizedStudents, ...kept];
+          counts.students = normalizedStudents.length;
+        }
 
-      // 4. Assessment Records
-      const { data: marksData, error: mErr } = marksRes;
-      if (!mErr && marksData && marksData.length > 0) {
-        const existingIds = new Set(marksData.map((m: any) => m.id));
-        const kept = currentState.assessments.filter((m) => !existingIds.has(m.id));
-        currentState.assessments = [...marksData, ...kept];
-        counts.assessments = marksData.length;
-      }
+        // 4. Assessment Records
+        const { data: marksData, error: mErr } = marksRes;
+        if (!mErr && marksData && marksData.length > 0) {
+          const existingIds = new Set(marksData.map((m: any) => m.id));
+          const kept = currentState.assessments.filter((m) => !existingIds.has(m.id));
+          currentState.assessments = [...marksData, ...kept];
+          counts.assessments = marksData.length;
+        }
 
-      // 5. Co-Curricular
-      const { data: ccData, error: ccErr } = ccRes;
-      if (!ccErr && ccData && ccData.length > 0) {
-        const existingIds = new Set(ccData.map((c: any) => c.id));
-        const kept = currentState.coCurricular.filter((c) => !existingIds.has(c.id));
-        currentState.coCurricular = [...ccData, ...kept];
-        counts.coCurricular = ccData.length;
-      }
+        // 5. Co-Curricular
+        const { data: ccData, error: ccErr } = ccRes;
+        if (!ccErr && ccData && ccData.length > 0) {
+          const existingIds = new Set(ccData.map((c: any) => c.id));
+          const kept = currentState.coCurricular.filter((c) => !existingIds.has(c.id));
+          currentState.coCurricular = [...ccData, ...kept];
+          counts.coCurricular = ccData.length;
+        }
 
-      // 6. Former Students
-      const { data: fsData, error: fsErr } = fsRes;
-      if (!fsErr && fsData && fsData.length > 0) {
-        const existingIds = new Set(fsData.map((f: any) => f.id));
-        const kept = currentState.formerStudents.filter((f) => !existingIds.has(f.id));
-        currentState.formerStudents = [...fsData, ...kept];
-        counts.formerStudents = fsData.length;
-      }
+        // 6. Former Students
+        const { data: fsData, error: fsErr } = fsRes;
+        if (!fsErr && fsData && fsData.length > 0) {
+          const existingIds = new Set(fsData.map((f: any) => f.id));
+          const kept = currentState.formerStudents.filter((f) => !existingIds.has(f.id));
+          currentState.formerStudents = [...fsData, ...kept];
+          counts.formerStudents = fsData.length;
+        }
 
-      // 7. Transfer Certificates
-      const { data: tcData, error: tcErr } = tcRes;
-      if (!tcErr && tcData && tcData.length > 0) {
-        const existingIds = new Set(tcData.map((t: any) => t.id));
-        const kept = (currentState.transferCertificates || []).filter((t) => !existingIds.has(t.id));
-        currentState.transferCertificates = [...tcData, ...kept];
-        counts.transferCertificates = tcData.length;
-      }
+        // 7. Transfer Certificates
+        const { data: tcData, error: tcErr } = tcRes;
+        if (!tcErr && tcData && tcData.length > 0) {
+          const existingIds = new Set(tcData.map((t: any) => t.id));
+          const kept = (currentState.transferCertificates || []).filter((t) => !existingIds.has(t.id));
+          currentState.transferCertificates = [...tcData, ...kept];
+          counts.transferCertificates = tcData.length;
+        }
 
-      // 8. Study Certificates
-      const { data: studyData, error: stcErr } = studyRes;
-      if (!stcErr && studyData && studyData.length > 0) {
-        const existingIds = new Set(studyData.map((s: any) => s.id));
-        const kept = (currentState.studyCertificates || []).filter((s) => !existingIds.has(s.id));
-        currentState.studyCertificates = [...studyData, ...kept];
-        counts.studyCertificates = studyData.length;
-      }
+        // 8. Study Certificates
+        const { data: studyData, error: stcErr } = studyRes;
+        if (!stcErr && studyData && studyData.length > 0) {
+          const existingIds = new Set(studyData.map((s: any) => s.id));
+          const kept = (currentState.studyCertificates || []).filter((s) => !existingIds.has(s.id));
+          currentState.studyCertificates = [...studyData, ...kept];
+          counts.studyCertificates = studyData.length;
+        }
 
-      // 9. Calendar Events
-      const { data: calData, error: calErr } = calRes;
-      if (!calErr && calData && calData.length > 0) {
-        const existingIds = new Set(calData.map((c: any) => c.id));
-        const kept = (currentState.calendarEvents || []).filter((c) => !existingIds.has(c.id));
-        currentState.calendarEvents = [...calData, ...kept];
-        counts.calendarEvents = calData.length;
-      }
+        // 9. Calendar Events
+        const { data: calData, error: calErr } = calRes;
+        if (!calErr && calData && calData.length > 0) {
+          const existingIds = new Set(calData.map((c: any) => c.id));
+          const kept = (currentState.calendarEvents || []).filter((c) => !existingIds.has(c.id));
+          currentState.calendarEvents = [...calData, ...kept];
+          counts.calendarEvents = calData.length;
+        }
 
-      // 10. Student Audit Logs
-      const { data: logData, error: logErr } = logRes;
-      if (!logErr && logData && logData.length > 0) {
-        const existingIds = new Set(logData.map((l: any) => l.id));
-        const kept = (currentState.studentAuditLogs || []).filter((l) => !existingIds.has(l.id));
-        currentState.studentAuditLogs = [...logData, ...kept];
-        counts.studentAuditLogs = logData.length;
-      }
+        // 10. Student Audit Logs
+        const { data: logData, error: logErr } = logRes;
+        if (!logErr && logData && logData.length > 0) {
+          const existingIds = new Set(logData.map((l: any) => l.id));
+          const kept = (currentState.studentAuditLogs || []).filter((l) => !existingIds.has(l.id));
+          currentState.studentAuditLogs = [...logData, ...kept];
+          counts.studentAuditLogs = logData.length;
+        }
 
-      // 11. Achievements
-      const { data: achData, error: achErr } = achRes;
-      if (!achErr && achData && achData.length > 0) {
-        const existingIds = new Set(achData.map((a: any) => a.id));
-        const kept = (currentState.achievements || []).filter((a) => !existingIds.has(a.id));
-        currentState.achievements = [...achData, ...kept];
-        counts.achievements = achData.length;
-      }
+        // 11. Achievements
+        const { data: achData, error: achErr } = achRes;
+        if (!achErr && achData && achData.length > 0) {
+          const existingIds = new Set(achData.map((a: any) => a.id));
+          const kept = (currentState.achievements || []).filter((a) => !existingIds.has(a.id));
+          currentState.achievements = [...achData, ...kept];
+          counts.achievements = achData.length;
+        }
 
-      // Persist the merged state back to local IndexedDB
-      await erpLocalDB.persistState(currentState);
+        return currentState;
+      });
 
       this.syncState = 'SYNCED_CLOUD';
       this.lastSyncTime = new Date().toISOString();
@@ -1040,6 +1090,106 @@ class SyncEngine {
       };
     }
   }
+}
+
+async function fetchAllCloudStudents(client: any): Promise<{ data: any[] | null; error: any }> {
+  const allRows: any[] = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await client
+      .from('students')
+      .select('*')
+      .range(from, from + pageSize - 1);
+
+    if (error) return { data: null, error };
+    if (!data || data.length === 0) break;
+
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return { data: allRows, error: null };
+}
+
+async function upsertStudentsResilient(
+  client: any,
+  rawRows: any[]
+): Promise<{ syncedIds: Set<string>; errors: string[] }> {
+  const syncedIds = new Set<string>();
+  const errors: string[] = [];
+
+  // Deduplicate within batch by id and by unique (school_id, admission_no, academic_year)
+  const dedupedById = new Map<string, any>();
+  const seenAdmissionKeys = new Set<string>();
+
+  for (const row of rawRows) {
+    if (!row || !row.id) continue;
+    const admKey = `${row.school_id}__${String(row.admission_no || '').trim().toUpperCase()}__${row.academic_year}`;
+    if (seenAdmissionKeys.has(admKey)) {
+      // Remove earlier duplicate entry with same admission key so Postgres batch upsert never self-conflicts
+      for (const [k, v] of dedupedById.entries()) {
+        const existingKey = `${v.school_id}__${String(v.admission_no || '').trim().toUpperCase()}__${v.academic_year}`;
+        if (existingKey === admKey) dedupedById.delete(k);
+      }
+    }
+    seenAdmissionKeys.add(admKey);
+    dedupedById.set(row.id, row);
+  }
+
+  const dedupedRows = Array.from(dedupedById.values());
+
+  for (let i = 0; i < dedupedRows.length; i += 50) {
+    const chunk = dedupedRows.slice(i, i + 50);
+    const { error } = await client.from('students').upsert(chunk, { onConflict: 'id' });
+    if (!error) {
+      chunk.forEach((r) => syncedIds.add(r.id));
+      continue;
+    }
+
+    // Fallback row-by-row for just this chunk so one bad row never drops the other 49+
+    for (const row of chunk) {
+      const { error: rowErr } = await client.from('students').upsert(row, { onConflict: 'id' });
+      if (!rowErr) {
+        syncedIds.add(row.id);
+        continue;
+      }
+
+      if (
+        rowErr.code === '23505' ||
+        String(rowErr.message || '').includes('unique_school_admission')
+      ) {
+        const { id: _ignoredId, ...fieldsWithoutId } = row;
+        const { error: updErr } = await client
+          .from('students')
+          .update(fieldsWithoutId)
+          .eq('school_id', row.school_id)
+          .eq('admission_no', row.admission_no)
+          .eq('academic_year', row.academic_year);
+
+        if (!updErr) {
+          syncedIds.add(row.id);
+          continue;
+        }
+        errors.push(`student ${row.name || row.admission_no}: ${updErr.message}`);
+      } else {
+        errors.push(`student ${row.name || row.admission_no}: ${rowErr.message}`);
+      }
+    }
+  }
+
+  return { syncedIds, errors };
+}
+
+function clampVarchar(val: unknown, maxLen: number): string {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function clampNullableVarchar(val: unknown, maxLen: number): string | null {
+  const str = String(val ?? '').trim();
+  return str ? str.slice(0, maxLen) : null;
 }
 
 function getSupabaseTableName(entity: string): string {
@@ -1090,38 +1240,38 @@ function formatForSupabase(tableName: string, data: any): any {
 
   if (tableName === 'students') {
     return {
-      id: data.id,
-      school_id: data.school_id,
-      academic_year: data.academic_year,
-      admission_no: data.admission_no,
-      sats_no: data.sats_no,
-      pen_no: data.pen_no || null,
-      apaar_id: data.apaar_id || null,
-      aadhaar_no: data.aadhaar_no || null,
-      name: data.name,
-      name_kannada: data.name_kannada || null,
-      gender: data.gender,
+      id: clampVarchar(data.id, 100),
+      school_id: clampVarchar(data.school_id, 100),
+      academic_year: clampVarchar(data.academic_year, 20),
+      admission_no: clampVarchar(data.admission_no, 50),
+      sats_no: clampVarchar(data.sats_no, 50),
+      pen_no: clampNullableVarchar(data.pen_no, 50),
+      apaar_id: clampNullableVarchar(data.apaar_id, 50),
+      aadhaar_no: clampNullableVarchar(data.aadhaar_no, 20),
+      name: clampVarchar(data.name, 150),
+      name_kannada: clampNullableVarchar(data.name_kannada, 150),
+      gender: clampVarchar(data.gender || 'BOY', 10),
       dob: data.dob,
-      religion: data.religion || 'Hindu',
-      category: data.category,
-      caste: data.caste || null,
-      caste_kannada: data.caste_kannada || null,
-      sub_caste: data.sub_caste || null,
-      father_name: data.father_name || null,
-      father_name_kannada: data.father_name_kannada || null,
-      mother_name: data.mother_name || null,
-      mother_name_kannada: data.mother_name_kannada || null,
+      religion: clampVarchar(data.religion || 'Hindu', 50),
+      category: clampVarchar(data.category || 'OBC', 20),
+      caste: clampNullableVarchar(data.caste, 100),
+      caste_kannada: clampNullableVarchar(data.caste_kannada, 100),
+      sub_caste: clampNullableVarchar(data.sub_caste, 100),
+      father_name: clampNullableVarchar(data.father_name, 150),
+      father_name_kannada: clampNullableVarchar(data.father_name_kannada, 150),
+      mother_name: clampNullableVarchar(data.mother_name, 150),
+      mother_name_kannada: clampNullableVarchar(data.mother_name_kannada, 150),
       cwsn: Boolean(data.cwsn),
-      mobile: data.mobile || null,
+      mobile: clampNullableVarchar(data.mobile, 20),
       class_number: Number(data.class_number),
-      section: data.section || 'A',
-      place_of_birth: data.place_of_birth || null,
-      taluk: data.taluk || null,
-      district: data.district || null,
-      state: data.state || 'Karnataka',
-      nationality: data.nationality || 'Indian',
-      medium: data.medium || data.medium_of_instruction || 'Kannada',
-      status: data.status || 'ACTIVE',
+      section: clampVarchar(data.section || 'A', 10),
+      place_of_birth: clampNullableVarchar(data.place_of_birth, 100),
+      taluk: clampNullableVarchar(data.taluk, 100),
+      district: clampNullableVarchar(data.district, 100),
+      state: clampVarchar(data.state || 'Karnataka', 100),
+      nationality: clampVarchar(data.nationality || 'Indian', 50),
+      medium: clampVarchar(data.medium || data.medium_of_instruction || 'Kannada', 50),
+      status: clampVarchar(data.status || 'ACTIVE', 20),
     };
   }
 
