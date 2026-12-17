@@ -21,11 +21,15 @@ import {
   Check,
 } from 'lucide-react';
 import { useAppState } from '@/lib/context/AppStateContext';
+import { useAuth } from '@/lib/context/AuthContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { syncEngine } from '@/lib/db/syncEngine';
 import { isSupabaseConfigured, getSupabaseConfig } from '@/lib/db/supabaseClient';
 
 export default function SyncDashboardModal({ onClose }: { onClose: () => void }) {
+  const { userRole } = useAuth();
+  const isPlatformAdmin = userRole === 'PLATFORM_ADMIN';
+
   const {
     state,
     syncStatus,
@@ -40,14 +44,14 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [supabaseUrl, setSupabaseUrl] = useState(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && isPlatformAdmin) {
       return localStorage.getItem('custom_supabase_url') || getSupabaseConfig().url || '';
     }
     return '';
   });
 
   const [supabaseKey, setSupabaseKey] = useState(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && isPlatformAdmin) {
       return localStorage.getItem('custom_supabase_anon_key') || getSupabaseConfig().key || '';
     }
     return '';
@@ -88,6 +92,7 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
   }, [isCloudReady]);
 
   const handleSaveCredentials = () => {
+    if (!isPlatformAdmin) return;
     if (typeof window !== 'undefined') {
       if (supabaseUrl) localStorage.setItem('custom_supabase_url', supabaseUrl.trim());
       else localStorage.removeItem('custom_supabase_url');
@@ -131,7 +136,17 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
 
   const handlePushAllToCloud = async () => {
     if (!isCloudReady) {
-      setShowConfig(true);
+      if (isPlatformAdmin) {
+        setShowConfig(true);
+      } else {
+        setPushResult({
+          success: false,
+          message:
+            language === 'kn'
+              ? 'ಕ್ಲೌಡ್ ಸಂಪರ್ಕ ಕಾನ್ಫಿಗರ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಅಡ್ಮಿನ್‌ರನ್ನು ಸಂಪರ್ಕಿಸಿ.'
+              : 'Cloud sync is not configured. Please contact your Platform Administrator.',
+        });
+      }
       return;
     }
 
@@ -158,7 +173,17 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
 
   const handlePullFromCloud = async () => {
     if (!isCloudReady) {
-      setShowConfig(true);
+      if (isPlatformAdmin) {
+        setShowConfig(true);
+      } else {
+        setPullResult({
+          success: false,
+          message:
+            language === 'kn'
+              ? 'ಕ್ಲೌಡ್ ಸಂಪರ್ಕ ಕಾನ್ಫಿಗರ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಅಡ್ಮಿನ್‌ರನ್ನು ಸಂಪರ್ಕಿಸಿ.'
+              : 'Cloud sync is not configured. Please contact your Platform Administrator.',
+        });
+      }
       return;
     }
 
@@ -301,14 +326,16 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
                   </span>
                 )}
               </div>
-              <button
-                onClick={() => setShowConfig(!showConfig)}
-                className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline mt-1 block cursor-pointer"
-              >
-                {showConfig
-                  ? (language === 'kn' ? 'ರುಜುವಾತುಗಳನ್ನು ಮರೆಮಾಡಿ' : 'Hide Credentials')
-                  : (language === 'kn' ? 'ರುಜುವಾತುಗಳನ್ನು ಬದಲಿಸಿ' : 'Edit Credentials')}
-              </button>
+              {isPlatformAdmin && (
+                <button
+                  onClick={() => setShowConfig(!showConfig)}
+                  className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline mt-1 block cursor-pointer"
+                >
+                  {showConfig
+                    ? (language === 'kn' ? 'ರುಜುವಾತುಗಳನ್ನು ಮರೆಮಾಡಿ' : 'Hide Credentials')
+                    : (language === 'kn' ? 'ರುಜುವಾತುಗಳನ್ನು ಬದಲಿಸಿ' : 'Edit Credentials')}
+                </button>
+              )}
             </div>
           </div>
 
@@ -451,8 +478,8 @@ export default function SyncDashboardModal({ onClose }: { onClose: () => void })
             )}
           </div>
 
-          {/* Cloud Custom Credentials Form */}
-          {showConfig && (
+          {/* Cloud Custom Credentials Form (Platform Admin Only) */}
+          {isPlatformAdmin && showConfig && (
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
                 <Key className="w-4 h-4 text-blue-600" />
