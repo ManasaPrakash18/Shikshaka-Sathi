@@ -61,6 +61,8 @@ export default function LoginPortal() {
   const [signUpSchoolNameKannada, setSignUpSchoolNameKannada] = useState('');
   const [signUpSchoolDescription, setSignUpSchoolDescription] = useState('');
   const [signUpSchoolDescriptionKannada, setSignUpSchoolDescriptionKannada] = useState('');
+  const [signUpPlace, setSignUpPlace] = useState('');
+  const [signUpPlaceKannada, setSignUpPlaceKannada] = useState('');
   const [signUpPhone, setSignUpPhone] = useState('');
   const [signUpDesignation, setSignUpDesignation] = useState('Headmaster / Principal');
   const [signUpDesignationKannada, setSignUpDesignationKannada] = useState('');
@@ -181,7 +183,10 @@ export default function LoginPortal() {
       hm_name_kannada: signUpNameKannada.trim(),
       hm_phone: signUpPhone.trim() || '9845000000',
       email: hmAuthEmail,
-      taluk: 'Karnataka',
+      place: signUpPlace.trim() || 'Karnataka',
+      place_kannada: signUpPlaceKannada.trim() || undefined,
+      taluk: signUpPlace.trim() || 'Karnataka',
+      taluk_kannada: signUpPlaceKannada.trim() || undefined,
       district: 'Karnataka',
       state: 'Karnataka',
       description: signUpSchoolDescription.trim(),
@@ -595,6 +600,34 @@ export default function LoginPortal() {
                   value={signUpDesignationKannada}
                   onChange={(e) => handleKannadaChange(e, setSignUpDesignationKannada)}
                   placeholder="ಹುದ್ದೆ"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#243449] dark:text-[#F1F5F9] block mb-1">
+                  Place (Village / Town / City) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={signUpPlace}
+                  onChange={(e) => setSignUpPlace(e.target.value)}
+                  placeholder="e.g. Ranebennur or Khurd Kodihalli"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-[#243449] dark:text-[#F1F5F9] block mb-1">
+                  Place (Kannada)
+                </label>
+                <input
+                  type="text"
+                  lang="kn"
+                  value={signUpPlaceKannada}
+                  onChange={(e) => handleKannadaChange(e, setSignUpPlaceKannada)}
+                  placeholder="ಸ್ಥಳ (ಗ್ರಾಮ / ಪಟ್ಟಣ / ನಗರ)"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F9] dark:bg-[#1E2B3C] border border-[#D8E1EA] dark:border-[#2A3B50] font-semibold text-[#243449] dark:text-[#F1F5F9] outline-none"
                 />
               </div>

@@ -12,10 +12,12 @@ import { getStandardSubjects, calculateAnnualMarks, calculateGrade, getAnnualMax
 export const KARNATAKA_EMBLEM = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Seal_of_Karnataka.svg/330px-Seal_of_Karnataka.svg.png';
 
 function formatCertificatePlace(rawPlace: string | undefined, school: School, lang: 'kn' | 'en'): string {
-  const base = (rawPlace || school.taluk || '').trim();
+  const base = (rawPlace || school.place || school.taluk || '').trim();
   if (!base) return lang === 'kn' ? 'ಕರ್ನಾಟಕ' : 'Karnataka';
   if (lang === 'kn') {
-    const knBase = getLocationName(base, 'kn', base === school.taluk ? school.taluk_kannada : undefined);
+    const knOverride =
+      base === school.place ? school.place_kannada : base === school.taluk ? school.taluk_kannada : undefined;
+    const knBase = getLocationName(base, 'kn', knOverride);
     return knBase.includes('ಕರ್ನಾಟಕ') ? knBase : `${knBase}, ಕರ್ನಾಟಕ`;
   }
   return /karnataka/i.test(base) ? base : `${base}, Karnataka`;

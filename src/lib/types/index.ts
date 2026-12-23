@@ -25,6 +25,8 @@ export interface School {
   email?: string;
   taluk: string;
   taluk_kannada?: string;
+  place?: string;
+  place_kannada?: string;
   district: string;
   district_kannada?: string;
   state: string;
@@ -106,6 +108,8 @@ export interface Student {
   place_of_birth_kannada?: string;
   taluk: string;
   taluk_kannada?: string;
+  place?: string;
+  place_kannada?: string;
   district: string;
   district_kannada?: string;
   state: string;
