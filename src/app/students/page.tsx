@@ -988,10 +988,9 @@ export default function StudentsPage() {
                     />
                   </div>
                   <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Mobile Number *</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Mobile Number</label>
                     <input
                       type="tel"
-                      required
                       value={formData.mobile}
                       onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none font-mono"
@@ -1710,7 +1709,7 @@ function ExcelImportModal({
         academic_year: academicYear,
         admission_no: admNo,
         sats_no: satsNo,
-        pen_no: pickStringCell(row, ['PEN', 'PEN No', 'pen_no']),
+        pen_no: pickStringCell(row, ['PEN ID', 'PEN', 'PEN No', 'pen_no']),
         apaar_id: pickStringCell(row, ['APAAR', 'APAAR ID', 'apaar_id']),
         aadhaar_no: pickStringCell(row, ['Aadhaar', 'Aadhaar No', 'aadhaar_no']) || 'XXXX-XXXX-9999',
         name,
@@ -1729,7 +1728,7 @@ function ExcelImportModal({
         mobile: pickStringCell(row, ['Mobile', 'Mobile No', 'Phone', 'Contact', 'mobile']),
         class_number: cls,
         section: sec,
-        place_of_birth: pickStringCell(row, ['Place of Birth', 'place_of_birth']) || schoolTaluk || 'Karnataka',
+        place_of_birth: pickStringCell(row, ['Place of Birth', 'Birth Place', 'place_of_birth', 'birth_place']) || schoolTaluk || 'Karnataka',
         taluk: pickStringCell(row, ['Taluk', 'taluk']) || schoolTaluk || 'Karnataka Taluk',
         district: pickStringCell(row, ['District', 'district']) || schoolDistrict || 'Karnataka District',
         state: 'Karnataka',
@@ -1764,6 +1763,8 @@ function ExcelImportModal({
         'Mother Name (Kannada)': '',
         'Mobile': '9845012345',
         'DOB': '15-05-2009',
+        'PEN ID': '20260012345',
+        'Place of Birth': 'Ranebennur',
       },
       {
         'Admission No': 'ADM/2026/102',
@@ -1781,6 +1782,8 @@ function ExcelImportModal({
         'Mother Name (Kannada)': '',
         'Mobile': '9845012346',
         'DOB': '20-08-2009',
+        'PEN ID': '20260012346',
+        'Place of Birth': 'Khurd Kodihalli',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sample);

@@ -1059,12 +1059,12 @@ export default function ConsolidatedReportsPage() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 bg-slate-100 dark:bg-slate-950">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 bg-slate-100 dark:bg-slate-950">
               <div className="bg-white text-slate-900 p-8 rounded-xl shadow-lg border border-slate-300 print-page text-xs">
                 <div className="text-center border-b pb-3 mb-4">
                   <h1 className="text-xl font-bold uppercase">{getSchoolName(currentSchool, language)}</h1>
                   <p className="text-slate-600 text-xs">
-                    {getLocationName(currentSchool.taluk, language, currentSchool.taluk_kannada)}, {getLocationName(currentSchool.district, language, currentSchool.district_kannada)} | UDISE: {currentSchool.udise}
+                    {getLocationName(currentSchool.taluk, language, currentSchool.taluk_kannada)}, {language === 'kn' ? 'ಕರ್ನಾಟಕ' : 'Karnataka'} | UDISE: {currentSchool.udise}
                   </p>
                   <div className="font-bold text-slate-800 mt-1 uppercase">
                     {reportMode === 'ASSESSMENT_WISE'

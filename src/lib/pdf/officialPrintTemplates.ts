@@ -11,6 +11,16 @@ import { getStandardSubjects, calculateAnnualMarks, calculateGrade, getAnnualMax
 
 export const KARNATAKA_EMBLEM = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Seal_of_Karnataka.svg/330px-Seal_of_Karnataka.svg.png';
 
+function formatCertificatePlace(rawPlace: string | undefined, school: School, lang: 'kn' | 'en'): string {
+  const base = (rawPlace || school.taluk || '').trim();
+  if (!base) return lang === 'kn' ? 'ಕರ್ನಾಟಕ' : 'Karnataka';
+  if (lang === 'kn') {
+    const knBase = getLocationName(base, 'kn', base === school.taluk ? school.taluk_kannada : undefined);
+    return knBase.includes('ಕರ್ನಾಟಕ') ? knBase : `${knBase}, ಕರ್ನಾಟಕ`;
+  }
+  return /karnataka/i.test(base) ? base : `${base}, Karnataka`;
+}
+
 export function esc(s: any): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',
@@ -90,9 +100,9 @@ export function getOfficialTransferCertificateHTML(
   rows += row(field(isKn ? '2. ಪ್ರವೇಶ ಸಂಖ್ಯೆ :' : '2. Admission No. :', student.admission_no), field(isKn ? '3. ಸಂಚಿತ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ :' : '3. Cumulative Record No. :', tc.sanchita_dakhale_no || '-'));
   rows += full(field(isKn ? '4. ವಿದ್ಯಾರ್ಥಿಯ ಪೂರ್ಣ ಹೆಸರು :' : '4. Name of Pupil in Full :', getStudentName(student, lang)));
   rows += row(field(isKn ? '5. ಹುಟ್ಟಿದ ಸ್ಥಳ :' : '5. Place of Birth :', getLocationName(student.place_of_birth, lang, student.place_of_birth_kannada)), field(isKn ? '6. ತಾಲೂಕು :' : '6. Taluk :', getLocationName(student.taluk || school.taluk, lang, student.taluk_kannada || school.taluk_kannada)));
-  rows += row(field(isKn ? '7. ಜಿಲ್ಲೆ :' : '7. District :', getLocationName(student.district || school.district, lang, student.district_kannada || school.district_kannada)), field(isKn ? '8. ರಾಜ್ಯ :' : '8. State :', student.state || 'Karnataka'));
-  rows += row(field(isKn ? '9. ಲಿಂಗ :' : '9. Sex :', isKn ? (student.gender === 'BOY' ? 'ಬಾಲಕ' : 'ಬಾಲಕಿ') : student.gender), field(isKn ? '10. ರಾಷ್ಟ್ರೀಯತೆ :' : '10. Nationality :', student.nationality || 'Indian'));
-  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', student.religion || 'Hindu'), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', getLocationName(student.caste, lang, student.caste_kannada) || 'General'));
+  rows += row(field(isKn ? '7. ಜಿಲ್ಲೆ :' : '7. District :', getLocationName(student.district || school.district, lang, student.district_kannada || school.district_kannada)), field(isKn ? '8. ರಾಜ್ಯ :' : '8. State :', isKn ? 'ಕರ್ನಾಟಕ' : (student.state || 'Karnataka')));
+  rows += row(field(isKn ? '9. ಲಿಂಗ :' : '9. Sex :', isKn ? (student.gender === 'BOY' ? 'ಬಾಲಕ' : 'ಬಾಲಕಿ') : student.gender), field(isKn ? '10. ರಾಷ್ಟ್ರೀಯತೆ :' : '10. Nationality :', isKn ? 'ಭಾರತೀಯ' : (student.nationality || 'Indian')));
+  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', getLocationName(student.caste, lang, student.caste_kannada) || (isKn ? 'ಸಾಮಾನ್ಯ' : 'General')));
   rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', student.sub_caste || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', student.category));
   rows += row(field(isKn ? '15. ತಂದೆಯ ಹೆಸರು :' : '15. Father Name :', getFatherName(student, lang)), field(isKn ? 'ತಾಯಿಯ ಹೆಸರು :' : 'Mother Name :', getMotherName(student, lang)));
   rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', tc.whether_promoted));
@@ -250,7 +260,8 @@ export function getOfficialBilingualCertificateHTML(
   const formattedDateStr = formatDateDDMMYYYY(dateStr);
   const formattedDob = formatDateDDMMYYYY(student.dob);
 
-  const placeStr = place || school.taluk || 'Karnataka';
+  const placeStr = formatCertificatePlace(place, school, 'en');
+  const placeStrKn = formatCertificatePlace(place, school, 'kn');
   const cNo = certNo || `SC/${school.current_academic_year || '2026-27'}/${student.admission_no}`;
 
   const knDobWord = getDobInWords(student.dob, 'kn');
@@ -367,7 +378,7 @@ export function getOfficialBilingualCertificateHTML(
       <div class="title">${title}</div>
       <div class="content">${bodyHtml}</div>
       <div class="metaAfter">
-        <div>${isKn ? 'ಸ್ಥಳ' : 'Place'}: <span class="shortline">${esc(placeStr)}</span></div>
+        <div>${isKn ? 'ಸ್ಥಳ' : 'Place'}: <span class="shortline">${esc(isKn ? placeStrKn : placeStr)}</span></div>
         <div style="margin-top: 1.5mm;">${isKn ? 'ದಿನಾಂಕ' : 'Date'}: <span class="shortline">${esc(formattedDateStr)}</span></div>
       </div>
       <div class="certBottom">
@@ -764,6 +775,7 @@ export function printConsolidatedReport(
           <h3>${esc(title)}</h3>
           <div class="meta-row">
             <span>UDISE: <b>${esc(school.udise)}</b></span>
+            <span>${isKn ? 'ಸ್ಥಳ' : 'Place'}: <b>${esc(formatCertificatePlace(school.taluk, school, lang))}</b></span>
             <span>${isKn ? 'ಹಾಜರಾತಿ' : 'Enrolled'}: <b>${students.length}</b></span>
             <span>${isKn ? 'ಪುಟ' : 'Page'}: <b>${Math.floor(i / PER_PAGE) + 1} / ${Math.ceil(students.length / PER_PAGE) || 1}</b></span>
           </div>
@@ -1013,7 +1025,7 @@ export function getStudentCorrectionCertificateHTML(
     <div class="sign-area">
       <div class="s-left">
         <div><b>${isKn ? 'ದಿನಾಂಕ:' : 'Date:'}</b> ${certDate}</div>
-        <div><b>${isKn ? 'ಸ್ಥಳ:' : 'Place:'}</b> ${esc(school.taluk)}</div>
+        <div><b>${isKn ? 'ಸ್ಥಳ:' : 'Place:'}</b> ${esc(formatCertificatePlace(school.taluk, school, lang))}</div>
       </div>
       <div class="s-right">
         <div class="seal-line">${isKn ? 'ಮುಖ್ಯೋಪಾಧ್ಯಾಯರ ಸಹಿ ಮತ್ತು ಶಾಲಾ ಮೊಹರು' : 'Head Teacher Signature & School Seal'}</div>
