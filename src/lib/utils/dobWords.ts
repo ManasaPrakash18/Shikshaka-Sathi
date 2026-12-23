@@ -220,11 +220,8 @@ export function enNum(n: number): string {
  *  kn: 'ಹದಿನೆಂಟು ಮೇ ಎರಡು ಸಾವಿರದ ಹನ್ನೆರಡು'
  *  en: 'Eighteenth May Two Thousand Twelve'
  */
-export function getDobInWords(dateStr: string, lang: 'kn' | 'en'): string {
-  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+export function getDobInWords(dateStr: string, _lang: 'kn' | 'en'): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
   const [y, m, d] = dateStr.split('-').map(Number);
-  if (lang === 'kn') {
-    return `${knNum(d)} ${knMonths[m] || ''} ${knNum(y)}`.trim();
-  }
-  return `${enOrd[d] || enNum(d)} ${enMonths[m] || ''} ${enNum(y)}`.trim();
+  return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}`;
 }
