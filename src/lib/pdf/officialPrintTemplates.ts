@@ -106,7 +106,7 @@ export function getOfficialTransferCertificateHTML(
   rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', student.sub_caste || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', student.category));
   rows += row(field(isKn ? '15. ತಂದೆಯ ಹೆಸರು :' : '15. Father Name :', getFatherName(student, lang)), field(isKn ? 'ತಾಯಿಯ ಹೆಸರು :' : 'Mother Name :', getMotherName(student, lang)));
   rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', tc.whether_promoted));
-  rows += full(field(isKn ? '18. ಜನ್ಮ ದಿನಾಂಕ (ಅಂಕಿಗಳಲ್ಲಿ) :' : '18. Date of Birth (Figures) :', student.dob) + `<div class="dobword"><b>${isKn ? 'ಜನ್ಮ ದಿನಾಂಕ (ಅಕ್ಷರಗಳಲ್ಲಿ) : ' : 'Date of Birth (Words) : '}</b>${esc(dobWord)}</div>`);
+  rows += full(field(isKn ? '18. ಜನ್ಮ ದಿನಾಂಕ :' : '18. Date of Birth :', student.dob));
   rows += row(field(isKn ? '19. ಶಾಲೆ ಬಿಟ್ಟಾಗ ಓದುತ್ತಿದ್ದ ತರಗತಿ :' : '19. Standard Leaving :', isKn ? `${student.class_number} ನೇ ತರಗತಿ` : `Class ${student.class_number}`), field(isKn ? '20. ಬೋಧನಾ ಮಾಧ್ಯಮ :' : '20. Medium :', student.medium_of_instruction || 'Kannada'));
   rows += row(field(isKn ? '21. ದಾಖಲಾದ ದಿನಾಂಕ :' : '21. Admission Date :', student.admission_date || '-'), field(isKn ? '22. ಶುಲ್ಕ ಬಾಕಿ ಪಾವತಿಸಿರುವರೇ? :' : '22. Fees Dues Paid? :', tc.whether_fees_paid));
   rows += row(field(isKn ? '23. ಶುಲ್ಕ ವಿನಾಯಿತಿ :' : '23. Fee Concession :', tc.fee_discount || '-'), field(isKn ? '24. ವಿದ್ಯಾರ್ಥಿವೇತನ :' : '24. Scholarship :', tc.scholarship || '-'));
@@ -367,11 +367,11 @@ export function getOfficialBilingualCertificateHTML(
       ? `<p><b>ಶಾಲಾ/ಕಾಲೇಜು DISE/UDISE ಕೋಡ್ :</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>ವಿದ್ಯಾರ್ಥಿ SATS ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>ಪ್ರಮಾಣ ಪತ್ರ ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(stName)}</span> ತಂದೆ <span class="dots wide">${esc(fName)}</span></p>
-         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(formattedDob)}</span> (ಅಕ್ಷರಗಳಲ್ಲಿ <span class="dots wide">${esc(dWord)}</span>), ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
+         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(formattedDob)}</span>, ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
       : `<p><b>School/College DISE/UDISE Code:</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>Student SATS No.:</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID No.:</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>Certificate No.:</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(enName)}</span>, S/o / D/o <span class="dots wide">${esc(fName)}</span></p>
-         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(formattedDob)}</span> (in words <span class="dots wide">${esc(dWord)}</span>), place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
+         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(formattedDob)}</span>, place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
 
     return `<section class="cert ${L}">
       <div class="school">${esc(sName)}</div>
@@ -589,7 +589,6 @@ export function getOfficialProgressCardHTML(
       <div><b>SATS No.:</b> ${esc(student.sats_no || '-')}</div>
       <div><b>PEN No.:</b> ${esc(student.pen_no || '-')}</div>
       <div><b>${isKn ? 'ಜನ್ಮ ದಿನಾಂಕ:' : 'Date of Birth:'}</b> ${esc(student.dob)}</div>
-      <div><b>${isKn ? 'ಅಕ್ಷರಗಳಲ್ಲಿ:' : 'In Words:'}</b> ${esc(dobWords)}</div>
     </div>
     <div style="overflow-x:auto">
       <table class="pc-table ${is910 ? 'pc-table-910' : ''}">
