@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS schools (
     email VARCHAR(255),
     taluk VARCHAR(100) NOT NULL,
     taluk_kannada VARCHAR(100),
+    place VARCHAR(150),
+    place_kannada VARCHAR(150),
     district VARCHAR(100) NOT NULL,
     district_kannada VARCHAR(100),
     state VARCHAR(100) DEFAULT 'Karnataka',
