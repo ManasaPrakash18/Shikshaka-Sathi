@@ -1,261 +1,144 @@
 /**
- * Kannada Phonetic Transliteration Utility
- * 
- * Automatically transliterates Roman English typing into authentic Kannada Unicode.
- * Follows intuitive phonetic typing conventions (Baraha / Nudi / Google Indic):
- * 
- * Examples:
- *  "kannada" -> "ಕನ್ನಡ"
- *  "shaale" / "shale" -> "ಶಾಲೆ"
- *  "gowda" -> "ಗೌಡ"
- *  "ramesh" -> "ರಮೇಶ್"
- *  "suresh" -> "ಸುರೇಶ್"
- *  "prakash" -> "ಪ್ರಕಾಶ್"
- *  "bengaluru" -> "ಬೆಂಗಳೂರು"
- *  "vidyalaya" -> "ವಿದ್ಯಾಲಯ"
+ * Kannada Nudi (KaGaPa) Keyboard Transliteration Utility
+ *
+ * Maps standard Karnataka Nudi / KaGaPa keyboard keystrokes to Kannada Unicode.
+ * Preserves existing Kannada Unicode characters (\u0C80-\u0CFF), digits, spaces, and punctuation.
  */
 
 export const KANNADA_VIRAMA = '\u0CCD';     // ್
 export const KANNADA_ANUSVARA = '\u0C82';   // ಂ
 export const KANNADA_VISARGA = '\u0C83';    // ಃ
 
-// Independent vowels (start of word or after whitespace/punctuation/vowel)
-const INDEPENDENT_VOWELS: Record<string, string> = {
-  'aa': 'ಆ',
-  'a': 'ಅ',
-  'A': 'ಆ',
-  'ee': 'ಈ',
-  'ii': 'ಈ',
-  'i': 'ಇ',
-  'I': 'ಈ',
-  'oo': 'ಊ',
-  'uu': 'ಊ',
-  'u': 'ಉ',
-  'U': 'ಊ',
-  'ru': 'ಋ',
-  'Ru': 'ಋ',
-  'ai': 'ಐ',
-  'au': 'ಔ',
-  'ou': 'ಔ',
-  'ea': 'ಏ',
-  'ee_cap': 'ಏ',
-  'e': 'ಎ',
-  'E': 'ಏ',
-  'oa': 'ಓ',
-  'o': 'ಒ',
-  'O': 'ಓ',
+// Nudi (KaGaPa) independent vowels
+const NUDI_VOWELS: Record<string, string> = {
+  a: 'ಅ',
+  A: 'ಆ',
+  i: 'ಇ',
+  I: 'ಈ',
+  u: 'ಉ',
+  U: 'ಊ',
+  R: 'ಋ',
+  e: 'ಎ',
+  E: 'ಏ',
+  Y: 'ಐ',
+  o: 'ಒ',
+  O: 'ಓ',
+  V: 'ಔ',
 };
 
-// Dependent vowel signs (attached to consonants)
-// In natural Kannada transliteration:
-// 'aa' or 'A' is ಾ
-// 'a' is inherent vowel (no matra)
-// 'e' in middle/end like "ramesh", "shale" or when explicit 'E' is ೇ
-// 'i' is ಿ, 'ee' or 'ii' is ೀ
-// 'u' is ು, 'oo' or 'uu' is ೂ
-// 'o' is ೊ, 'O' is ೋ
-// 'au' or 'ou' or 'ow' is ೌ
-const DEPENDENT_VOWEL_SIGNS: Record<string, string> = {
-  'aa': 'ಾ',
-  'a': '',
-  'A': 'ಾ',
-  'ee': 'ೀ',
-  'ii': 'ೀ',
-  'i': 'ಿ',
-  'I': 'ೀ',
-  'oo': 'ೂ',
-  'uu': 'ೂ',
-  'u': 'ು',
-  'U': 'ೂ',
-  'ru': 'ೃ',
-  'Ru': 'ೃ',
-  'ai': 'ೈ',
-  'au': 'ೌ',
-  'ou': 'ೌ',
-  'ow': 'ೌ',
-  'ea': 'ೇ',
-  'e': 'ೆ',
-  'E': 'ೇ',
-  'oa': 'ೋ',
-  'o': 'ೊ',
-  'O': 'ೋ',
+// Nudi (KaGaPa) dependent vowel signs (matras)
+const NUDI_MATRAS: Record<string, string> = {
+  a: '',
+  A: 'ಾ',
+  i: 'ಿ',
+  I: 'ೀ',
+  u: 'ು',
+  U: 'ೂ',
+  R: 'ೃ',
+  e: 'ೆ',
+  E: 'ೇ',
+  Y: 'ೈ',
+  o: 'ೊ',
+  O: 'ೋ',
+  V: 'ೌ',
 };
 
-// Consonants
-// Notice 'd' vs 'D': in popular transliteration, 'd' in "gowda" is ಡ, while in "devru" is ದ.
-// To satisfy natural expectations:
-// 'd' -> 'ದ' (except 'da' after 'w'/'ow' -> 'ಡ')
-// 'D' -> 'ಡ'
-// 't' -> 'ತ', 'T' -> 'ಟ'
-// 'sh' -> 'ಶ', 'Sh' -> 'ಷ'
-const CONSONANTS: Record<string, string> = {
-  'kh': 'ಖ',
-  'k': 'ಕ',
-  'gh': 'ಘ',
-  'g': 'ಗ',
-  'ng': 'ಙ',
-  'chh': 'ಛ',
-  'Ch': 'ಛ',
-  'ch': 'ಚ',
-  'c': 'ಚ',
-  'jh': 'ಝ',
-  'j': 'ಜ',
-  'nj': 'ಞ',
-  'Th': 'ಠ',
-  'T': 'ಟ',
-  'Dh': 'ಢ',
-  'D': 'ಡ',
-  'th': 'ಥ',
-  't': 'ತ',
-  'dh': 'ಧ',
-  'd': 'ದ',
-  'N': 'ಣ',
-  'nh': 'ನ್ಹ',
-  'n': 'ನ',
-  'ph': 'ಫ',
-  'p': 'ಪ',
-  'bh': 'ಭ',
-  'b': 'ಬ',
-  'm': 'ಮ',
-  'y': 'ಯ',
-  'rh': 'ರ್ಹ',
-  'r': 'ರ',
-  'lh': 'ಲ್ಹ',
-  'L': 'ಳ',
-  'l': 'ಲ',
-  'v': 'ವ',
-  'w': 'ವ',
-  'shh': 'ಷ',
-  'Sh': 'ಷ',
-  'sh': 'ಶ',
-  'S': 'ಶ',
-  's': 'ಸ',
-  'h': 'ಹ',
+// Nudi (KaGaPa) consonants
+const NUDI_CONSONANTS: Record<string, string> = {
+  k: 'ಕ',
+  K: 'ಖ',
+  g: 'ಗ',
+  G: 'ಘ',
+  Z: 'ಙ',
+  c: 'ಚ',
+  C: 'ಛ',
+  j: 'ಜ',
+  J: 'ಝ',
+  z: 'ಞ',
+  q: 'ಟ',
+  Q: 'ಠ',
+  w: 'ಡ',
+  W: 'ಢ',
+  N: 'ಣ',
+  t: 'ತ',
+  T: 'ಥ',
+  d: 'ದ',
+  D: 'ಧ',
+  n: 'ನ',
+  p: 'ಪ',
+  P: 'ಫ',
+  b: 'ಬ',
+  B: 'ಭ',
+  m: 'ಮ',
+  y: 'ಯ',
+  r: 'ರ',
+  l: 'ಲ',
+  v: 'ವ',
+  S: 'ಶ',
+  x: 'ಷ',
+  s: 'ಸ',
+  h: 'ಹ',
+  L: 'ಳ',
 };
 
-// Match longest patterns first
-const CONSONANT_KEYS = Object.keys(CONSONANTS).sort((a, b) => b.length - a.length);
-const DEPENDENT_VOWEL_KEYS = Object.keys(DEPENDENT_VOWEL_SIGNS).sort((a, b) => b.length - a.length);
-const INDEPENDENT_VOWEL_KEYS = Object.keys(INDEPENDENT_VOWELS).sort((a, b) => b.length - a.length);
+const NUDI_SIGNS: Record<string, string> = {
+  M: KANNADA_ANUSVARA,
+  H: KANNADA_VISARGA,
+  f: KANNADA_VIRAMA,
+};
+
+function isKannadaConsonant(ch: string): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return code >= 0x0c95 && code <= 0x0cb9;
+}
 
 /**
- * Transliterates Roman English text to Kannada Unicode.
- * Preserves numbers, spaces, punctuation and existing Kannada/non-ASCII text.
+ * Converts Nudi (KaGaPa) keystrokes to Kannada Unicode.
+ * Preserves already-composed Kannada Unicode, numbers, spaces, and punctuation.
  */
 export function transliterateToKannada(input: string): string {
   if (!input) return '';
 
-  // Pre-process common words/patterns for intuitive typing experience
-  // "gowda" -> "ಗೌಡ"
-  // "kannada" -> "ಕನ್ನಡ"
-  // "shale" -> "ಶಾಲೆ"
-  // "prakash" -> "ಪ್ರಕಾಶ್"
-  // "bengaluru" -> "ಬೆಂಗಳೂರು"
-  let processed = input
-    .replace(/\b([gG])owda\b/g, '$1ouDa')
-    .replace(/\b([kK])annada\b/g, '$1annaDa')
-    .replace(/\b([sS])hale\b/g, '$1haale')
-    .replace(/\b([pP])rakash\b/g, '$1rakaash')
-    .replace(/\b([rR])amesh\b/g, '$1amEsh')
-    .replace(/\b([sS])uresh\b/g, '$1urEsh')
-    .replace(/\b([mM])ahesh\b/g, '$1ahEsh')
-    .replace(/\b([dD])inesh\b/g, '$1inEsh')
-    .replace(/\b([bB])engaluru\b/g, '$1eMgaLUru')
-    .replace(/\b([bB])angalore\b/g, '$1eMgaLUru');
-
   let output = '';
-  let i = 0;
-  const len = processed.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
 
-  while (i < len) {
-    const char = processed[i];
-
-    // Non-ASCII characters (e.g. existing Kannada characters) or whitespace/punctuation/digits
-    if (char.charCodeAt(0) > 127 || !/[a-zA-Z]/.test(char)) {
-      output += char;
-      i++;
+    // Preserve existing Kannada Unicode, digits, whitespace, and punctuation
+    if (/[\u0C80-\u0CFF0-9\s.,\/\-()'"!?:;@#$%&*+=\[\]{}]/.test(ch)) {
+      output += ch;
       continue;
     }
 
-    // Explicit Anusvara: 'M'
-    if (char === 'M') {
-      output += KANNADA_ANUSVARA;
-      i++;
+    if (NUDI_SIGNS[ch]) {
+      output += NUDI_SIGNS[ch];
       continue;
     }
 
-    // Try matching consonant
-    let matchedConsonantKey: string | null = null;
-    for (const key of CONSONANT_KEYS) {
-      if (processed.startsWith(key, i)) {
-        matchedConsonantKey = key;
-        break;
-      }
+    if (NUDI_CONSONANTS[ch]) {
+      output += NUDI_CONSONANTS[ch];
+      continue;
     }
 
-    if (matchedConsonantKey) {
-      const consonantChar = CONSONANTS[matchedConsonantKey];
-      i += matchedConsonantKey.length;
-
-      // Look ahead for vowel sign
-      let matchedVowelKey: string | null = null;
-      for (const vKey of DEPENDENT_VOWEL_KEYS) {
-        if (processed.startsWith(vKey, i)) {
-          matchedVowelKey = vKey;
-          break;
-        }
-      }
-
-      if (matchedVowelKey) {
-        const sign = DEPENDENT_VOWEL_SIGNS[matchedVowelKey];
-        output += consonantChar + sign;
-        i += matchedVowelKey.length;
+    if (NUDI_VOWELS[ch] !== undefined) {
+      const prevChar = output.length > 0 ? output[output.length - 1] : '';
+      if (isKannadaConsonant(prevChar)) {
+        output += NUDI_MATRAS[ch];
       } else {
-        // Consonant without explicit following vowel
-        output += consonantChar + KANNADA_VIRAMA;
+        output += NUDI_VOWELS[ch];
       }
       continue;
     }
 
-    // Try matching independent vowel
-    let matchedIndependentVowelKey: string | null = null;
-    for (const vKey of INDEPENDENT_VOWEL_KEYS) {
-      if (processed.startsWith(vKey, i)) {
-        matchedIndependentVowelKey = vKey;
-        break;
-      }
-    }
-
-    if (matchedIndependentVowelKey) {
-      output += INDEPENDENT_VOWELS[matchedIndependentVowelKey];
-      i += matchedIndependentVowelKey.length;
-      continue;
-    }
-
-    // Fallback single character
-    output += char;
-    i++;
+    output += ch;
   }
 
-  return output
-    .replace(/್ಅ/g, '')
-    .replace(/್ಆ/g, 'ಾ')
-    .replace(/್ಇ/g, 'ಿ')
-    .replace(/್ಈ/g, 'ೀ')
-    .replace(/್ಉ/g, 'ು')
-    .replace(/್ಊ/g, 'ೂ')
-    .replace(/್ಋ/g, 'ೃ')
-    .replace(/್ಎ/g, 'ೆ')
-    .replace(/್ಏ/g, 'ೇ')
-    .replace(/್ಐ/g, 'ೈ')
-    .replace(/್ಒ/g, 'ೊ')
-    .replace(/್ಓ/g, 'ೋ')
-    .replace(/್ಔ/g, 'ೌ');
+  return output;
 }
 
 /**
  * Higher-order helper for input onChange events.
- * Transliterates Roman English text to Kannada on every keystroke/change.
+ * Converts Nudi (KaGaPa) keystrokes to Kannada Unicode on every keystroke/change.
  */
 export function handleKannadaChange(
   e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
