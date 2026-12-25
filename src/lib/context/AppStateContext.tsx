@@ -166,8 +166,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => {});
     };
 
-    // Fast periodic pull every 10s + instant pull on tab focus / visibility + Supabase Realtime subscription
-    const intervalTimer = setInterval(() => syncDownNow(), 10000);
+    // Background periodic pull every 30s + instant pull on tab focus / visibility + Supabase Realtime subscription
+    const intervalTimer = setInterval(() => syncDownNow(), 30000);
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         syncDownNow();
