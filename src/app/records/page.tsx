@@ -126,7 +126,7 @@ export default function RecordsPage() {
     certificate_no: `SC/2026-27/104`,
     status_type: 'Currently Studying' as 'Currently Studying' | 'Passed Out',
     issue_date: '',
-    place_of_issue: currentSchool?.taluk || 'Mysuru South',
+    place_of_issue: currentSchool?.place || currentSchool?.taluk || 'Mysuru South',
     language: (pdfLanguage === 'KN' || language === 'kn' ? 'KN' : 'EN') as 'EN' | 'KN',
   });
 

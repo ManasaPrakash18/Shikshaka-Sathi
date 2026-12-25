@@ -554,6 +554,8 @@ class SyncEngine {
               email: s.email || null,
               taluk: s.taluk,
               taluk_kannada: s.taluk_kannada || null,
+              place: s.place || s.taluk || null,
+              place_kannada: s.place_kannada || s.taluk_kannada || null,
               district: s.district,
               district_kannada: s.district_kannada || null,
               state: s.state || 'Karnataka',
