@@ -1004,6 +1004,17 @@ export default function StudentsPage() {
                     />
                   </div>
                   <div>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Caste (Kannada)</label>
+                    <input
+                      type="text"
+                      lang="kn"
+                      value={formData.caste_kannada || ''}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, caste_kannada: val }))}
+                      placeholder="ಜಾತಿ (ಕನ್ನಡ)"
+                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                    />
+                  </div>
+                  <div>
                     <label className="font-bold text-slate-700 dark:text-slate-300">Sub-caste</label>
                     <input
                       type="text"
@@ -1784,6 +1795,8 @@ function ExcelImportModal({
         'Section': 'A',
         'Category': 'SC',
         'Caste': 'Adi Karnataka',
+        'Caste (Kannada)': '',
+        'Sub Caste': '',
         'Sub Caste (Kannada)': '',
         'Father Name': 'Ramaswamy',
         'Father Name (Kannada)': '',
