@@ -114,8 +114,8 @@ export default function RecordsPage() {
     scholarship: 'Karnataka Vidyasiri Scholarship',
     medical_test_info: 'Normal / Fit',
     last_attendance_date: '2027-03-31',
-    tc_application_date: '2026-10-15',
-    tc_issue_date: '2026-10-15',
+    tc_application_date: '',
+    tc_issue_date: '',
     total_working_days: 220,
     days_attended: 208,
     behaviour: 'Good & Satisfactory',
@@ -125,10 +125,23 @@ export default function RecordsPage() {
   const [studyData, setStudyData] = useState({
     certificate_no: `SC/2026-27/104`,
     status_type: 'Currently Studying' as 'Currently Studying' | 'Passed Out',
-    issue_date: '2026-10-15',
+    issue_date: '',
     place_of_issue: currentSchool?.taluk || 'Mysuru South',
     language: (pdfLanguage === 'KN' || language === 'kn' ? 'KN' : 'EN') as 'EN' | 'KN',
   });
+
+  useEffect(() => {
+    const today = new Date().toISOString().split('T')[0];
+    setTcData((prev) => ({
+      ...prev,
+      tc_application_date: prev.tc_application_date || today,
+      tc_issue_date: prev.tc_issue_date || today,
+    }));
+    setStudyData((prev) => ({
+      ...prev,
+      issue_date: prev.issue_date || today,
+    }));
+  }, []);
 
   // Document language preference: automatically defaults to PDF Output Language from settings or interface language
   const [docLanguage, setDocLanguageState] = useState<'KN' | 'EN'>(() =>
