@@ -16,11 +16,14 @@ import {
   Shield,
   RotateCcw,
   CloudDownload,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
 import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
+import { validatePassword } from '@/lib/utils/validators';
+import { isSupabaseConfigured, getSupabaseClient } from '@/lib/db/supabaseClient';
 
 export default function SettingsPage() {
   const { currentSchool, academicYear, setAcademicYear, updateSchoolDetails, userRole } = useAuth();
@@ -30,6 +33,10 @@ export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isPullingCloud, setIsPullingCloud] = useState(false);
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
   const [form, setForm] = useState({
     name: currentSchool?.name || '',
@@ -518,6 +525,92 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Account Security & Change Password */}
+      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-4">
+        <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <ShieldCheck className="w-4 h-4 text-[#16284F] dark:text-[#2563EB]" />
+          {language === 'kn' ? 'ಖಾತೆ ಭದ್ರತೆ ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್ ಬದಲಾವಣೆ' : 'Account Security & Change Password'}
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="font-bold text-slate-700 dark:text-slate-300">
+              {language === 'kn' ? 'ಹೊಸ ಪಾಸ್‌ವರ್ಡ್' : 'New Password'}
+            </label>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min 8 chars, upper, lower, number, symbol"
+              className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-slate-700 dark:text-slate-300">
+              {language === 'kn' ? 'ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ದೃಢೀಕರಿಸಿ' : 'Confirm New Password'}
+            </label>
+            <input
+              type="password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+            />
+          </div>
+        </div>
+        {passwordStatus && (
+          <div
+            className={`p-3 rounded-xl text-xs font-semibold ${
+              passwordStatus.type === 'success'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border border-rose-200'
+            }`}
+          >
+            {passwordStatus.text}
+          </div>
+        )}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={isUpdatingPassword}
+            onClick={async () => {
+              setPasswordStatus(null);
+              const val = validatePassword(newPassword);
+              if (!val.isValid) {
+                setPasswordStatus({ type: 'error', text: val.error || 'Invalid password.' });
+                return;
+              }
+              if (newPassword !== confirmNewPassword) {
+                setPasswordStatus({ type: 'error', text: 'Passwords do not match.' });
+                return;
+              }
+              if (!isSupabaseConfigured()) {
+                setPasswordStatus({ type: 'error', text: 'Cloud authentication is not configured.' });
+                return;
+              }
+              setIsUpdatingPassword(true);
+              try {
+                const client = getSupabaseClient();
+                const { error } = await client.auth.updateUser({ password: newPassword });
+                if (error) {
+                  setPasswordStatus({ type: 'error', text: error.message });
+                } else {
+                  setNewPassword('');
+                  setConfirmNewPassword('');
+                  setPasswordStatus({ type: 'success', text: 'Password updated successfully!' });
+                }
+              } catch (err: any) {
+                setPasswordStatus({ type: 'error', text: err?.message || 'Failed to update password.' });
+              } finally {
+                setIsUpdatingPassword(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-[#16284F] hover:bg-[#0F1D3B] text-white font-bold text-xs shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            {isUpdatingPassword ? 'Updating...' : language === 'kn' ? 'ಪಾಸ್‌ವರ್ಡ್ ಬದಲಾಯಿಸಿ' : 'Update Password'}
+          </button>
         </div>
       </div>
 

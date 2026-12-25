@@ -378,15 +378,19 @@ export default function CombinedFacultyPage() {
                         {/* Actions */}
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {/* Activation Link: ONLY show if token is NOT expired */}
-                            {tokenActive && (
+                            {/* Activation Link: show active link or Re-issue Link for Headmaster */}
+                            {(tokenActive || userRole === 'SCHOOL_ADMIN') && (
                               <button
                                 onClick={() => generateInvitationLink(fac)}
-                                title="Activation Link"
+                                title={tokenActive ? 'Activation Link' : 'Re-issue Activation Link'}
                                 className="px-2.5 py-1 rounded-lg bg-[#3979B8]/10 hover:bg-[#3979B8]/20 text-[#3979B8] dark:text-blue-400 font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer"
                               >
                                 <KeyRound className="w-3.5 h-3.5" />
-                                <span>{language === 'kn' ? 'ಲಿಂಕ್' : 'Activation Link'}</span>
+                                <span>
+                                  {tokenActive
+                                    ? (language === 'kn' ? 'ಲಿಂಕ್' : 'Activation Link')
+                                    : (language === 'kn' ? 'ಮರು ಲಿಂಕ್' : 'Re-issue Link')}
+                                </span>
                               </button>
                             )}
 
