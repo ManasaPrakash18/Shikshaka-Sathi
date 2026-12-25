@@ -693,7 +693,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         const { data, error } = await withTimeout(
           signInWithEmail(cleanEmail, pass),
-          10000,
+          25000,
           'Login request timed out. Please check your internet connection and retry.'
         );
         if (error || !data?.session) {
