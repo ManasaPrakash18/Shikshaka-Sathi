@@ -1029,14 +1029,24 @@ class SyncEngine {
         const { data: schoolsData, error: sErr } = schoolsRes;
         if (!sErr && schoolsData && schoolsData.length > 0) {
           const cloudMap = new Map(schoolsData.map((s: any) => [s.id, s]));
-          const mergedSchools = currentState.schools.map((localSchool) => {
+          const pendingSchoolCreateIds = new Set(
+            (currentState.syncQueue || [])
+              .filter((op) => (op.status === 'PENDING' || op.status === 'FAILED') && op.entity_type === 'school' && op.operation_type === 'CREATE')
+              .map((op) => op.record_id)
+          );
+          const mergedSchools: typeof currentState.schools = [];
+          currentState.schools.forEach((localSchool) => {
             const cloudSchool = cloudMap.get(localSchool.id);
-            if (!cloudSchool) return localSchool;
+            if (!cloudSchool) {
+              if (activeSchoolId || pendingSchoolCreateIds.has(localSchool.id)) {
+                mergedSchools.push(localSchool);
+              }
+              return;
+            }
             cloudMap.delete(localSchool.id);
-            // If local has newer timestamp, keep local status and fields
             const localTime = new Date(localSchool.updated_at || 0).getTime();
             const cloudTime = new Date(cloudSchool.updated_at || 0).getTime();
-            return localTime >= cloudTime ? localSchool : { ...localSchool, ...cloudSchool };
+            mergedSchools.push(localTime >= cloudTime ? localSchool : { ...localSchool, ...cloudSchool });
           });
           // Append any new schools from cloud not present locally
           for (const remainingCloudSchool of cloudMap.values()) {

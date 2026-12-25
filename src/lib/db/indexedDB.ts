@@ -218,8 +218,14 @@ export function deduplicateUsers<T extends Partial<User>>(
 
 export function getInitialState(): ERPStorageState {
   // Combine official Karnataka schools & users with full test suite data
+  const removedUdiseSet = new Set([
+    '29284628250', '29668133974',
+    '29210204509', '29220302105',
+    '29260100102', '29200401201',
+    '29979387515', '29426477151',
+  ]);
   const schoolMap = new Map<string, School>();
-  INITIAL_SCHOOLS.forEach((s) => schoolMap.set(s.id, s));
+  INITIAL_SCHOOLS.filter((s) => !removedUdiseSet.has(s.udise)).forEach((s) => schoolMap.set(s.id, s));
 
   const userMap = new Map<string, User>();
   INITIAL_USERS.forEach((u) => userMap.set(u.id, u));
@@ -412,9 +418,15 @@ class ERPLocalDB {
           const deletedIds = getDeletedRecordIds();
           let needsUpdate = false;
 
-          // Remove demo schools if present
+          // Remove demo & deleted schools if present
           const demoSchoolIds = new Set(['school-demo-ranebennur', 'school-demo-pending-bellary']);
-          const nonDemoSchools = idbState.schools.filter((s) => !demoSchoolIds.has(s.id));
+          const removedUdises = new Set([
+            '29284628250', '29668133974',
+            '29210204509', '29220302105',
+            '29260100102', '29200401201',
+            '29979387515', '29426477151',
+          ]);
+          const nonDemoSchools = idbState.schools.filter((s) => !demoSchoolIds.has(s.id) && !removedUdises.has(s.udise));
           if (nonDemoSchools.length !== idbState.schools.length) {
             idbState.schools = nonDemoSchools;
             idbState.users = idbState.users.filter((u) => !u.school_id || !demoSchoolIds.has(u.school_id));
