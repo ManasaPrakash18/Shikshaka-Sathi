@@ -140,8 +140,9 @@ export default function RecordsPage() {
     setStudyData((prev) => ({
       ...prev,
       issue_date: prev.issue_date || today,
+      place_of_issue: currentSchool?.place || currentSchool?.taluk || prev.place_of_issue,
     }));
-  }, []);
+  }, [currentSchool?.place, currentSchool?.taluk]);
 
   // Document language preference: automatically defaults to PDF Output Language from settings or interface language
   const [docLanguage, setDocLanguageState] = useState<'KN' | 'EN'>(() =>
