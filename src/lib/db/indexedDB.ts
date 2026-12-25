@@ -453,7 +453,7 @@ class ERPLocalDB {
             (u) =>
               !staleAdminIds.has(u.id) &&
               !deletedIds.has(u.id) &&
-              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'shikshaka.sathi.cce@gmail.com')
           );
           if (filteredUsers.length !== idbState.users.length) {
             idbState.users = filteredUsers;

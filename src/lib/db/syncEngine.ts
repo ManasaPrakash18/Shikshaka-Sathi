@@ -581,7 +581,7 @@ class SyncEngine {
                 u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
                 u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
                 u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
-                (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+                (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'shikshaka.sathi.cce@gmail.com')
             )
           );
           if (usersToSync.length === 0) return;
@@ -1056,7 +1056,7 @@ class SyncEngine {
               u.id !== '4e4a6134-8cb7-4db0-bd7e-b92835698507' &&
               u.id !== '7b813a38-2c05-44bd-9de9-d5d39cab168c' &&
               u.id !== 'a320a97f-7358-4a87-93f9-1b3b3e274f33' &&
-              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'manasac399@gmail.com')
+              (u.role !== 'PLATFORM_ADMIN' || u.email?.toLowerCase() === 'shikshaka.sathi.cce@gmail.com')
           );
           const pendingUserUpsertIds = new Set(
             (currentState.syncQueue || [])
@@ -1075,7 +1075,7 @@ class SyncEngine {
           for (const u of currentState.users) {
             if (
               isDeleted(u.id) ||
-              (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() !== 'manasac399@gmail.com')
+              (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() !== 'shikshaka.sathi.cce@gmail.com')
             ) {
               removedUserIds.add(u.id);
               continue;
@@ -1084,7 +1084,7 @@ class SyncEngine {
               continue;
             }
             const inSyncedScope = !activeSchoolId || u.school_id === activeSchoolId;
-            if (!inSyncedScope || pendingUserUpsertIds.has(u.id) || (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() === 'manasac399@gmail.com')) {
+            if (!inSyncedScope || pendingUserUpsertIds.has(u.id) || (u.role === 'PLATFORM_ADMIN' && u.email?.toLowerCase() === 'shikshaka.sathi.cce@gmail.com')) {
               kept.push(u);
             } else {
               removedUserIds.add(u.id);

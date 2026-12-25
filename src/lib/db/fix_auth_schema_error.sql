@@ -38,7 +38,7 @@ INSERT INTO public.users (
     'PLATFORM_ADMIN',
     'H Prakash',
     '9999999999',
-    'manasac399@gmail.com',
+    'shikshaka.sathi.cce@gmail.com',
     'Staff',
     'ACTIVE',
     NOW(),
@@ -47,6 +47,6 @@ INSERT INTO public.users (
 ON CONFLICT (id) DO UPDATE SET
     role = 'PLATFORM_ADMIN',
     name = 'H Prakash',
-    email = 'manasac399@gmail.com',
+    email = 'shikshaka.sathi.cce@gmail.com',
     school_id = NULL,
     updated_at = NOW();

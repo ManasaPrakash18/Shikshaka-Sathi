@@ -47,7 +47,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AUTHORIZED_PLATFORM_ADMIN_EMAIL = 'manasac399@gmail.com';
+export const AUTHORIZED_PLATFORM_ADMIN_EMAIL = 'shikshaka.sathi.cce@gmail.com';
 
 export function isAuthorizedPlatformAdmin(user?: Partial<User> | null): boolean {
   return (
