@@ -174,14 +174,6 @@ export default function StudentsPage() {
       return;
     }
 
-    if (formData.aadhaar_no && formData.aadhaar_no.trim()) {
-      const aadhVal = validateAadhaar(formData.aadhaar_no);
-      if (!aadhVal.isValid) {
-        alert(aadhVal.error || 'Aadhaar number must have exactly 12 digits.');
-        return;
-      }
-    }
-
     if (formData.mobile && formData.mobile.trim()) {
       const phoneVal = validatePhone(formData.mobile);
       if (!phoneVal.isValid) {
@@ -222,14 +214,6 @@ export default function StudentsPage() {
             ? 'ಆದೇಶ ಸಂಖ್ಯೆ, ಆದೇಶ ದಿನಾಂಕ, ಆದೇಶ ನೀಡಿದವರು ಮತ್ತು ತಿದ್ದುಪಡಿ ಮಾಡಿದವರ ಹೆಸರು ಕಡ್ಡಾಯವಾಗಿ ನಮೂದಿಸಬೇಕು.'
             : 'Order No, Order Date, Who Ordered, and Who Changed Details are strictly mandatory fields.'
         );
-        return;
-      }
-    }
-
-    if (formData.aadhaar_no && formData.aadhaar_no.trim()) {
-      const aadhVal = validateAadhaar(formData.aadhaar_no);
-      if (!aadhVal.isValid) {
-        alert(aadhVal.error || 'Aadhaar number must have exactly 12 digits.');
         return;
       }
     }
