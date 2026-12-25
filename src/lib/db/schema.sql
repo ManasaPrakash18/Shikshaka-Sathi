@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS students (
     caste VARCHAR(100),
     caste_kannada VARCHAR(100),
     sub_caste VARCHAR(100),
+    sub_caste_kannada VARCHAR(100),
     father_name VARCHAR(150),
     father_name_kannada VARCHAR(150),
     mother_name VARCHAR(150),
