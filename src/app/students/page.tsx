@@ -107,6 +107,7 @@ export default function StudentsPage() {
     category: 'OBC',
     caste: '',
     sub_caste: '',
+    sub_caste_kannada: '',
     father_name: '',
     father_name_kannada: '',
     mother_name: '',
@@ -115,7 +116,8 @@ export default function StudentsPage() {
     mobile: '',
     class_number: 10,
     section: 'A',
-    place_of_birth: currentSchool?.taluk || 'Mysuru',
+    place_of_birth: currentSchool?.place || currentSchool?.taluk || 'Mysuru',
+    place_of_birth_kannada: currentSchool?.place_kannada || currentSchool?.taluk_kannada || '',
     taluk: currentSchool?.taluk || 'Mysuru South',
     district: currentSchool?.district || 'Mysuru',
     state: 'Karnataka',
@@ -630,7 +632,6 @@ export default function StudentsPage() {
                 <th className="py-3 px-3">{t.students.tableHeaders.gender}</th>
                 <th className="py-3 px-3.5 bg-blue-50/50 dark:bg-blue-950/20 text-blue-900 dark:text-blue-200 font-bold">{language === 'kn' ? 'ಪ್ರಸ್ತುತ ತರಗತಿ (Class)' : 'Class (Currently Pursuing)'}</th>
                 <th className="py-3 px-3">{t.students.tableHeaders.category}</th>
-                <th className="py-3 px-3">{language === 'kn' ? 'ಆಧಾರ್ (ಮರೆಮಾಡಲಾಗಿದೆ)' : 'Aadhaar (Masked)'}</th>
                 <th className="py-3 px-4">{t.students.tableHeaders.fatherName}</th>
                 <th className="py-3 px-3">{t.students.tableHeaders.mobile}</th>
                 <th className="py-3 px-3">{t.students.tableHeaders.status}</th>
@@ -640,7 +641,7 @@ export default function StudentsPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={12} className="py-8 text-center text-slate-400 text-xs">
                     {language === 'kn'
                       ? 'ನಿಮ್ಮ ಫಿಲ್ಟರ್ ಮಾನದಂಡಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುವ ಯಾವುದೇ ವಿದ್ಯಾರ್ಥಿ ದಾಖಲೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ.'
                       : 'No student records matching your filter criteria.'}
@@ -699,9 +700,6 @@ export default function StudentsPage() {
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                           {s.category} ({s.caste || '-'})
                         </span>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-slate-400">
-                        {s.aadhaar_no ? `XXXX-XXXX-${s.aadhaar_no.slice(-4)}` : '-'}
                       </td>
                       <td className="py-3 px-4 text-slate-700 dark:text-slate-300">{getFatherName(s, language)}</td>
                       <td className="py-3 px-3 font-mono text-slate-600 dark:text-slate-400">{s.mobile}</td>
@@ -806,7 +804,7 @@ export default function StudentsPage() {
               {/* Section 1: Official Identifiers */}
               <div>
                 <h3 className="font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-3">
-                  1. Official Identifiers (SATS, PEN, APAAR, Aadhaar)
+                  1. Official Identifiers (SATS, PEN, APAAR)
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
@@ -1031,13 +1029,38 @@ export default function StudentsPage() {
                     />
                   </div>
                   <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Aadhaar Number</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Sub-caste (Kannada)</label>
                     <input
                       type="text"
-                      placeholder="12 digits"
-                      value={formData.aadhaar_no}
-                      onChange={(e) => setFormData({ ...formData, aadhaar_no: e.target.value })}
-                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none font-mono"
+                      lang="kn"
+                      value={formData.sub_caste_kannada || ''}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, sub_caste_kannada: val }))}
+                      placeholder="ಉಪಜಾತಿ (ಕನ್ನಡ)"
+                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                  <div>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Place of Birth (English)</label>
+                    <input
+                      type="text"
+                      value={formData.place_of_birth || ''}
+                      onChange={(e) => setFormData({ ...formData, place_of_birth: e.target.value })}
+                      placeholder="e.g. Ranebennur"
+                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 dark:text-slate-300">Place of Birth (Kannada)</label>
+                    <input
+                      type="text"
+                      lang="kn"
+                      value={formData.place_of_birth_kannada || ''}
+                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, place_of_birth_kannada: val }))}
+                      placeholder="ಹುಟ್ಟಿದ ಸ್ಥಳ (ಕನ್ನಡ)"
+                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>
                 </div>
@@ -1711,7 +1734,8 @@ function ExcelImportModal({
         sats_no: satsNo,
         pen_no: pickStringCell(row, ['PEN ID', 'PEN', 'PEN No', 'pen_no']),
         apaar_id: pickStringCell(row, ['APAAR', 'APAAR ID', 'apaar_id']),
-        aadhaar_no: pickStringCell(row, ['Aadhaar', 'Aadhaar No', 'aadhaar_no']) || 'XXXX-XXXX-9999',
+        aadhaar_no: '',
+        sub_caste_kannada: pickStringCell(row, ['Sub Caste (Kannada)', 'Sub-caste (Kannada)', 'Sub Caste Kannada', 'sub_caste_kannada']),
         name,
         name_kannada: nameKannada,
         gender,
@@ -1776,6 +1800,7 @@ function ExcelImportModal({
         'Section': 'A',
         'Category': 'SC',
         'Caste': 'Adi Karnataka',
+        'Sub Caste (Kannada)': '',
         'Father Name': 'Ramaswamy',
         'Father Name (Kannada)': '',
         'Mother Name': 'Lakshmamma',

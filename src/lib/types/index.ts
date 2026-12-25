@@ -96,6 +96,7 @@ export interface Student {
   caste: string;
   caste_kannada?: string;
   sub_caste?: string;
+  sub_caste_kannada?: string;
   father_name: string;
   father_name_kannada?: string;
   mother_name: string;

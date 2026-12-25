@@ -5,7 +5,7 @@
  */
 
 import { Student, School, TransferCertificate, AssessmentRecord, CoCurricularGradeRecord, StudentAuditLog } from '../types';
-import { getDobInWords } from '../utils/dobWords';
+import { getDobInWords, getDobInSpokenWords } from '../utils/dobWords';
 import { getStudentName, getFatherName, getMotherName, getSchoolName, getLocationName } from '../utils/kannadaNames';
 import { getStandardSubjects, calculateAnnualMarks, calculateGrade, getAnnualMaximumMarks } from '../cce/calculations';
 
@@ -105,7 +105,7 @@ export function getOfficialTransferCertificateHTML(
   rows += row(field(isKn ? '7. ಜಿಲ್ಲೆ :' : '7. District :', getLocationName(student.district || school.district, lang, student.district_kannada || school.district_kannada)), field(isKn ? '8. ರಾಜ್ಯ :' : '8. State :', isKn ? 'ಕರ್ನಾಟಕ' : (student.state || 'Karnataka')));
   rows += row(field(isKn ? '9. ಲಿಂಗ :' : '9. Sex :', isKn ? (student.gender === 'BOY' ? 'ಬಾಲಕ' : 'ಬಾಲಕಿ') : student.gender), field(isKn ? '10. ರಾಷ್ಟ್ರೀಯತೆ :' : '10. Nationality :', isKn ? 'ಭಾರತೀಯ' : (student.nationality || 'Indian')));
   rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', getLocationName(student.caste, lang, student.caste_kannada) || (isKn ? 'ಸಾಮಾನ್ಯ' : 'General')));
-  rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', student.sub_caste || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', student.category));
+  rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', getLocationName(student.sub_caste, lang, student.sub_caste_kannada) || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', student.category));
   rows += row(field(isKn ? '15. ತಂದೆಯ ಹೆಸರು :' : '15. Father Name :', getFatherName(student, lang)), field(isKn ? 'ತಾಯಿಯ ಹೆಸರು :' : 'Mother Name :', getMotherName(student, lang)));
   rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', tc.whether_promoted));
   rows += full(field(isKn ? '18. ಜನ್ಮ ದಿನಾಂಕ :' : '18. Date of Birth :', student.dob));
@@ -266,8 +266,8 @@ export function getOfficialBilingualCertificateHTML(
   const placeStrKn = formatCertificatePlace(place, school, 'kn');
   const cNo = certNo || `SC/${school.current_academic_year || '2026-27'}/${student.admission_no}`;
 
-  const knDobWord = getDobInWords(student.dob, 'kn');
-  const enDobWord = getDobInWords(student.dob, 'en');
+  const knDobWord = getDobInSpokenWords(student.dob, 'kn');
+  const enDobWord = getDobInSpokenWords(student.dob, 'en');
 
   const knSchool = school.name_kannada || school.name;
   const enSchool = school.name;
@@ -369,11 +369,11 @@ export function getOfficialBilingualCertificateHTML(
       ? `<p><b>ಶಾಲಾ/ಕಾಲೇಜು DISE/UDISE ಕೋಡ್ :</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>ವಿದ್ಯಾರ್ಥಿ SATS ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>ಪ್ರಮಾಣ ಪತ್ರ ಸಂಖ್ಯೆ :</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(stName)}</span> ತಂದೆ <span class="dots wide">${esc(fName)}</span></p>
-         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(formattedDob)}</span>, ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
+         <p>ಇವರು ಈ ಶಾಲೆಯಲ್ಲಿ <b>${statusText}</b>. ಶಾಲಾ ದಾಖಲಾತಿಯಲ್ಲಿ ಇವರ ಹುಟ್ಟಿದ ದಿನಾಂಕ <span class="dots">${esc(formattedDob)}</span> (ಅಕ್ಷರಗಳಲ್ಲಿ <span class="dots wide">${esc(dWord)}</span>), ಜನ್ಮಸ್ಥಳ <span class="dots">${esc(bpName)}</span>, ಜಾತಿ <span class="dots">${esc(cName)}</span> ಹಾಗೂ ದಾಖಲಾತಿ ಸಂಖ್ಯೆ <span class="dots">${esc(student.admission_no)}</span> ಎಂದು ನಮೂದಿಸಲಾಗಿದ್ದು, ಈ ಮಾಹಿತಿಯು ಶಾಲಾ ದಾಖಲೆಗೆ ಅನುಗುಣವಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸುತ್ತೇನೆ.</p>`
       : `<p><b>School/College DISE/UDISE Code:</b> <span class="dots">${esc(school.udise)}</span></p>
          <p><b>Student SATS No.:</b> <span class="dots">${esc(student.sats_no || '-')}</span> &nbsp; <b>PEN ID No.:</b> <span class="dots">${esc(student.pen_no || '-')}</span> &nbsp; <b>Certificate No.:</b> <span class="dots">${esc(cNo)}</span></p>
          <p><span class="dots wide">${esc(enName)}</span>, S/o / D/o <span class="dots wide">${esc(fName)}</span></p>
-         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(formattedDob)}</span>, place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
+         <p>This is to certify that the above student is <b>${statusText}</b> in this school. As per the school admission records, the date of birth is <span class="dots">${esc(formattedDob)}</span> (in words <span class="dots wide">${esc(dWord)}</span>), place of birth is <span class="dots">${esc(bpName)}</span>, caste is <span class="dots">${esc(cName)}</span>, and Admission No. is <span class="dots">${esc(student.admission_no)}</span>.</p>`;
 
     return `<section class="cert ${L}">
       <div class="school">${esc(sName)}</div>

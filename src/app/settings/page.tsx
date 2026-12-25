@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/lib/context/AuthContext';
 import { useAppState } from '@/lib/context/AppStateContext';
 import { useLanguage } from '@/lib/context/LanguageContext';
+import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function SettingsPage() {
   const { currentSchool, academicYear, setAcademicYear, updateSchoolDetails, userRole } = useAuth();
@@ -33,6 +34,8 @@ export default function SettingsPage() {
   const [form, setForm] = useState({
     name: currentSchool?.name || '',
     name_kannada: currentSchool?.name_kannada || '',
+    place: currentSchool?.place || currentSchool?.taluk || '',
+    place_kannada: currentSchool?.place_kannada || currentSchool?.taluk_kannada || '',
     taluk: currentSchool?.taluk || '',
     taluk_kannada: currentSchool?.taluk_kannada || '',
     district: currentSchool?.district || '',
@@ -98,6 +101,8 @@ export default function SettingsPage() {
     await updateSchoolDetails({
       name: form.name.trim(),
       name_kannada: form.name_kannada.trim(),
+      place: form.place.trim() || form.taluk.trim(),
+      place_kannada: form.place_kannada.trim() || form.taluk_kannada.trim(),
       taluk: form.taluk.trim(),
       taluk_kannada: form.taluk_kannada.trim(),
       district: form.district.trim(),
@@ -192,9 +197,10 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                lang="kn"
                 disabled={userRole === 'FACULTY'}
                 value={form.name_kannada}
-                onChange={(e) => setForm({ ...form, name_kannada: e.target.value })}
+                onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, name_kannada: val }))}
                 placeholder="ಉದಾ: ಸರ್ಕಾರಿ ಪ್ರೌಢಶಾಲೆ ವಿದ್ಯಾರಣ್ಯಪುರಂ"
                 className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold outline-none disabled:opacity-60"
               />
@@ -230,6 +236,35 @@ export default function SettingsPage() {
 
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300">
+                {language === 'kn' ? 'ಸ್ಥಳ (ಗ್ರಾಮ / ಪಟ್ಟಣ / ನಗರ - English)' : 'Place (Village / Town / City - English)'}
+              </label>
+              <input
+                type="text"
+                disabled={userRole === 'FACULTY'}
+                value={form.place}
+                onChange={(e) => setForm({ ...form, place: e.target.value })}
+                placeholder="e.g. Ranebennur or Khurd Kodihalli"
+                className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none disabled:opacity-60"
+              />
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300">
+                {language === 'kn' ? 'ಸ್ಥಳ (ಕನ್ನಡ)' : 'Place (Kannada)'}
+              </label>
+              <input
+                type="text"
+                lang="kn"
+                disabled={userRole === 'FACULTY'}
+                value={form.place_kannada}
+                onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, place_kannada: val }))}
+                placeholder="ಸ್ಥಳ (ಕನ್ನಡ)"
+                className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none disabled:opacity-60"
+              />
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300">
                 {language === 'kn' ? 'ತಾಲೂಕು (English)' : 'Taluk (English)'}
               </label>
               <input
@@ -247,9 +282,10 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                lang="kn"
                 disabled={userRole === 'FACULTY'}
                 value={form.taluk_kannada}
-                onChange={(e) => setForm({ ...form, taluk_kannada: e.target.value })}
+                onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, taluk_kannada: val }))}
                 placeholder="ಉದಾ: ಮೈಸೂರು ದಕ್ಷಿಣ"
                 className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none disabled:opacity-60"
               />
@@ -274,9 +310,10 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                lang="kn"
                 disabled={userRole === 'FACULTY'}
                 value={form.district_kannada}
-                onChange={(e) => setForm({ ...form, district_kannada: e.target.value })}
+                onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, district_kannada: val }))}
                 placeholder="ಉದಾ: ಮೈಸೂರು"
                 className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none disabled:opacity-60"
               />
@@ -301,9 +338,10 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                lang="kn"
                 disabled={userRole === 'FACULTY'}
                 value={form.hm_name_kannada}
-                onChange={(e) => setForm({ ...form, hm_name_kannada: e.target.value })}
+                onChange={(e) => handleKannadaChange(e, (val) => setForm({ ...form, hm_name_kannada: val }))}
                 placeholder="ಉದಾ: ರಮೇಶ್ ಗೌಡ"
                 className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none disabled:opacity-60"
               />
