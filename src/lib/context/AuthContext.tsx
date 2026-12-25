@@ -287,7 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // 2. Listen to real-time Supabase Auth state changes
       const { data: authListener } = onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        if (event === 'SIGNED_IN') {
           if (isAuthenticatingRef.current) return;
           setTimeout(() => {
             syncSupabaseSession(session);
