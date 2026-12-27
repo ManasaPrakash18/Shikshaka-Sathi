@@ -416,6 +416,11 @@ class SyncEngine {
                 } else if (op.operation_type === 'DELETE') {
                   if (tableName === 'users') {
                     await client.from('faculty_assignments').delete().eq('faculty_id', op.record_id);
+                  } else if (tableName === 'students') {
+                    await client.from('assessment_records').delete().eq('student_id', op.record_id);
+                    await client.from('assessments').delete().eq('student_id', op.record_id);
+                    await client.from('attendance').delete().eq('student_id', op.record_id);
+                    await client.from('co_curricular_grades').delete().eq('student_id', op.record_id);
                   }
                   const { error } = await client.from(tableName).delete().eq('id', op.record_id);
                   res.error = error;
