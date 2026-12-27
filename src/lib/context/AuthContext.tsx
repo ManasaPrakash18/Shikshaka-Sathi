@@ -1070,7 +1070,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    await signOutUser();
     setIsSupabaseAuthActive(false);
     setCurrentUser(null);
     setCurrentSchool(null);
@@ -1086,6 +1085,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('erp_session_expires_at');
       sessionStorage.removeItem('erp_session_expires_at');
     }
+    signOutUser().catch(() => {});
   };
 
   const userRole = currentUser?.role || 'SCHOOL_ADMIN';

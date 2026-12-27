@@ -212,6 +212,22 @@ video {
   max-width: 100%;
 }
 
+/* Mobile touch & press feedback */
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(37, 99, 235, 0.18);
+}
+
+button:active:not(:disabled),
+a:active,
+[role="button"]:active {
+  opacity: 0.8;
+  transform: scale(0.98);
+  transition: transform 80ms ease, opacity 80ms ease;
+}
+
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
