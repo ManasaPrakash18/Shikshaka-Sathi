@@ -48,6 +48,7 @@ export function getSupabaseClient(): SupabaseClient {
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
+          lock: async (_name: string, _acquireTimeout: number, fn: () => Promise<any>) => await fn(),
         },
       });
       lastUsedUrl = url;
