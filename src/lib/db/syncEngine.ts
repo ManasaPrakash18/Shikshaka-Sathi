@@ -607,19 +607,15 @@ class SyncEngine {
           }));
         }
 
-        // Run full pull FIRST then push on initial startup or explicit manual sync
-        // Pulling first ensures records deleted on other devices are pruned locally before pushing
+        // Run full pull on initial startup or explicit manual sync
+        // All local writes/deletes are flushed via pendingOps (/api/sync with service role)
         if (shouldFullPush) {
           try {
             await this.pullCloudDataToLocal();
           } catch (pullErr: any) {
             console.warn('Background auto-pull from cloud:', pullErr?.message);
           }
-          const pushRes = await this.pushAllLocalDataToCloud();
           this.hasInitialFullPushDone = true;
-          if (!pushRes.success) {
-            errors.push(pushRes.message);
-          }
         }
 
         if (errors.length > 0) {
