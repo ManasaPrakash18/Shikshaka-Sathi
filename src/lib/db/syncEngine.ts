@@ -376,7 +376,49 @@ class SyncEngine {
               });
               const dedupedMarks = Array.from(markMap.values());
               const batchRes = await upsertAssessmentMarksResilient(client, dedupedMarks);
-              errors.push(...batchRes.errors);
+
+              const failedMarksOps = marksUpsertOps.filter((op) => {
+                const p = formatForSupabase('assessment_records', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`;
+                return !batchRes.syncedKeys.has(key);
+              });
+              if (failedMarksOps.length > 0) {
+                try {
+                  const apiRes = await fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      operations: failedMarksOps.map((op) => ({
+                        op_id: op.op_id,
+                        idempotency_key: op.idempotency_key,
+                        entity_type: op.entity_type,
+                        record_id: op.record_id,
+                        operation_type: op.operation_type,
+                        data: formatForSupabase('assessment_records', op.data),
+                      })),
+                    }),
+                  });
+                  if (apiRes.ok) {
+                    const json = await apiRes.json();
+                    for (const r of json?.results || []) {
+                      if (r.status === 'SUCCESS') {
+                        const matched = failedMarksOps.find((o) => o.op_id === r.op_id);
+                        if (matched) {
+                          const p = formatForSupabase('assessment_records', matched.data);
+                          batchRes.syncedKeys.add(`${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`);
+                        }
+                      }
+                    }
+                  }
+                } catch {}
+              }
+
+              const stillFailedMarks = marksUpsertOps.some((op) => {
+                const p = formatForSupabase('assessment_records', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`;
+                return !batchRes.syncedKeys.has(key);
+              });
+              if (stillFailedMarks) errors.push(...batchRes.errors);
               for (const op of marksUpsertOps) {
                 const p = formatForSupabase('assessment_records', op.data);
                 const key = `${p.school_id}_${p.academic_year}_${p.student_id}_${p.subject_name}_${p.assessment_type}`;
@@ -403,7 +445,49 @@ class SyncEngine {
               });
               const dedupedCC = Array.from(ccMap.values());
               const batchRes = await upsertCoCurricularResilient(client, dedupedCC);
-              errors.push(...batchRes.errors);
+
+              const failedCCOps = ccUpsertOps.filter((op) => {
+                const p = formatForSupabase('co_curricular_grades', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}`;
+                return !batchRes.syncedKeys.has(key);
+              });
+              if (failedCCOps.length > 0) {
+                try {
+                  const apiRes = await fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      operations: failedCCOps.map((op) => ({
+                        op_id: op.op_id,
+                        idempotency_key: op.idempotency_key,
+                        entity_type: op.entity_type,
+                        record_id: op.record_id,
+                        operation_type: op.operation_type,
+                        data: formatForSupabase('co_curricular_grades', op.data),
+                      })),
+                    }),
+                  });
+                  if (apiRes.ok) {
+                    const json = await apiRes.json();
+                    for (const r of json?.results || []) {
+                      if (r.status === 'SUCCESS') {
+                        const matched = failedCCOps.find((o) => o.op_id === r.op_id);
+                        if (matched) {
+                          const p = formatForSupabase('co_curricular_grades', matched.data);
+                          batchRes.syncedKeys.add(`${p.school_id}_${p.academic_year}_${p.student_id}`);
+                        }
+                      }
+                    }
+                  }
+                } catch {}
+              }
+
+              const stillFailedCC = ccUpsertOps.some((op) => {
+                const p = formatForSupabase('co_curricular_grades', op.data);
+                const key = `${p.school_id}_${p.academic_year}_${p.student_id}`;
+                return !batchRes.syncedKeys.has(key);
+              });
+              if (stillFailedCC) errors.push(...batchRes.errors);
               for (const op of ccUpsertOps) {
                 const p = formatForSupabase('co_curricular_grades', op.data);
                 const key = `${p.school_id}_${p.academic_year}_${p.student_id}`;
