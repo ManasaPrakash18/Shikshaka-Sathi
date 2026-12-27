@@ -537,14 +537,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const client = getSupabaseClient();
             const { data } = await withTimeout(
               client.from('schools').select('*').eq('udise', cleanInput).maybeSingle(),
-              6000
+              12000
             );
             if (data) {
               matchingSchool = data as School;
-              state.schools.push(matchingSchool);
-              await erpLocalDB.persistState(state);
             }
           } catch {}
+          if (!matchingSchool) {
+            try {
+              const res = await withTimeout(
+                fetch(`/api/sync?udise=${encodeURIComponent(cleanInput)}`),
+                12000
+              );
+              if (res.ok) {
+                const json = await res.json();
+                if (json?.school) {
+                  matchingSchool = json.school as School;
+                }
+              }
+            } catch {}
+          }
+          if (matchingSchool) {
+            state.schools.push(matchingSchool);
+            await erpLocalDB.persistState(state);
+          }
         }
 
         if (!matchingSchool) {

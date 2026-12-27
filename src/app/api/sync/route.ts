@@ -40,13 +40,26 @@ function resolveTableName(entity: string): string {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const client = getServerSupabaseClient();
   if (!client) {
     return NextResponse.json({
       configured: false,
       message: 'Supabase URL or Key not set in environment.',
     });
+  }
+
+  const udise = req.nextUrl.searchParams.get('udise')?.trim();
+  if (udise) {
+    try {
+      const { data, error } = await client.from('schools').select('*').eq('udise', udise).maybeSingle();
+      if (error) {
+        return NextResponse.json({ school: null, error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ school: data || null });
+    } catch (err: any) {
+      return NextResponse.json({ school: null, error: err?.message || 'Lookup failed' }, { status: 500 });
+    }
   }
 
   try {
