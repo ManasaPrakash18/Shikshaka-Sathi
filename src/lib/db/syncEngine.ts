@@ -320,6 +320,7 @@ class SyncEngine {
               const batchRes = await upsertStudentsResilient(client, studentPayloads);
 
               const failedOps = studentUpsertOps.filter((op) => !batchRes.syncedIds.has(op.record_id));
+              const apiErrors: string[] = [];
               if (failedOps.length > 0) {
                 try {
                   const apiRes = await fetch('/api/sync', {
@@ -342,14 +343,20 @@ class SyncEngine {
                       if (r.status === 'SUCCESS') {
                         const matched = failedOps.find((o) => o.op_id === r.op_id);
                         if (matched) batchRes.syncedIds.add(matched.record_id);
+                      } else if (r.error) {
+                        apiErrors.push(`students (/api/sync): ${r.error}`);
                       }
                     }
+                  } else {
+                    apiErrors.push(`students (/api/sync HTTP ${apiRes.status})`);
                   }
-                } catch {}
+                } catch (e: any) {
+                  apiErrors.push(`students (/api/sync): ${e?.message || 'network error'}`);
+                }
               }
 
               const stillFailed = studentUpsertOps.some((op) => !batchRes.syncedIds.has(op.record_id));
-              if (stillFailed) errors.push(...batchRes.errors);
+              if (stillFailed) errors.push(...(apiErrors.length > 0 ? apiErrors : batchRes.errors));
 
               for (const op of studentUpsertOps) {
                 if (batchRes.syncedIds.has(op.record_id)) {
