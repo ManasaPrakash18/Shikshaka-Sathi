@@ -54,6 +54,7 @@ interface AppStateContextType {
     orderMeta?: { order_no?: string; order_date?: string; ordered_by?: string; changed_by?: string }
   ) => Promise<void>;
   deleteStudent: (id: string) => Promise<void>;
+  deleteStudentsBatch: (ids: string[]) => Promise<void>;
   importStudents: (studentsList: Omit<Student, 'id' | 'created_at' | 'updated_at'>[]) => Promise<number>;
   promoteStudents: (
     fromYear: string,
@@ -291,6 +292,52 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       operation_type: 'UPDATE',
       data: updatedStudent,
     });
+  };
+
+  const deleteStudentsBatch = async (ids: string[]): Promise<void> => {
+    if (!ids || ids.length === 0) return;
+    const idSet = new Set(ids);
+    const latest = await erpLocalDB.loadState();
+    const firstMatch = latest.students.find((s) => idSet.has(s.id));
+
+    ids.forEach((id) => markRecordDeleted(id));
+
+    await persistAndNotify((prev) => ({
+      ...prev,
+      students: prev.students.filter((s) => !idSet.has(s.id)),
+      assessments: prev.assessments.filter((a) => !idSet.has(a.student_id)),
+      coCurricular: prev.coCurricular.filter((c) => !idSet.has(c.student_id)),
+      syncQueue: (prev.syncQueue || []).filter(
+        (op) => !(op.entity_type === 'students' && idSet.has(op.record_id) && op.operation_type !== 'DELETE')
+      ),
+    }));
+
+    let deletedOnCloud = false;
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        try {
+          await supabase.from('assessment_records').delete().in('student_id', ids);
+          await supabase.from('co_curricular_grades').delete().in('student_id', ids);
+          const { error } = await supabase.from('students').delete().in('id', ids);
+          if (!error) deletedOnCloud = true;
+        } catch {}
+      }
+    }
+
+    if (!deletedOnCloud) {
+      await syncEngine.enqueueOperations(
+        ids.map((id) => ({
+          idempotency_key: `delete_student_${id}_${Date.now()}`,
+          school_id: firstMatch?.school_id || '',
+          user_id: 'school_admin',
+          entity_type: 'students' as const,
+          record_id: id,
+          operation_type: 'DELETE' as const,
+          data: { id },
+        }))
+      );
+    }
   };
 
   // 2b. DELETE CURRENTLY STUDYING STUDENT
@@ -1196,6 +1243,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         addStudent,
         updateStudent,
         deleteStudent,
+        deleteStudentsBatch,
         importStudents,
         promoteStudents,
         saveAssessmentMark,

@@ -39,7 +39,7 @@ import { handleKannadaChange } from '@/lib/utils/kannadaTransliteration';
 
 export default function StudentsPage() {
   const { currentSchool, academicYear, userRole, currentUser } = useAuth();
-  const { state, addStudent, updateStudent, deleteStudent, importStudents, promoteStudents } = useAppState();
+  const { state, addStudent, updateStudent, deleteStudent, deleteStudentsBatch, importStudents, promoteStudents } = useAppState();
   const { t, language } = useLanguage();
 
   // Strict role check: Platform Admin only has access to School Access Management
@@ -581,9 +581,7 @@ export default function StudentsPage() {
                 if (!confirmed) return;
                 const ids = [...selectedStudentIds];
                 setSelectedStudentIds([]);
-                for (const id of ids) {
-                  await deleteStudent(id);
-                }
+                await deleteStudentsBatch(ids);
               }}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-sm cursor-pointer"
             >
