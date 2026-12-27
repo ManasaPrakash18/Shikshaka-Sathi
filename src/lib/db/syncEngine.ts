@@ -453,18 +453,18 @@ class SyncEngine {
           }));
         }
 
-        // Run full push + pull only on initial startup or explicit manual sync
-        // Incremental saves push ONLY the pending queue batch in parallel without blocking on 11 SELECT * pulls
+        // Run full pull FIRST then push on initial startup or explicit manual sync
+        // Pulling first ensures records deleted on other devices are pruned locally before pushing
         if (shouldFullPush) {
-          const pushRes = await this.pushAllLocalDataToCloud();
-          this.hasInitialFullPushDone = true;
-          if (!pushRes.success) {
-            errors.push(pushRes.message);
-          }
           try {
             await this.pullCloudDataToLocal();
           } catch (pullErr: any) {
             console.warn('Background auto-pull from cloud:', pullErr?.message);
+          }
+          const pushRes = await this.pushAllLocalDataToCloud();
+          this.hasInitialFullPushDone = true;
+          if (!pushRes.success) {
+            errors.push(pushRes.message);
           }
         }
 
@@ -1114,7 +1114,7 @@ class SyncEngine {
 
         // 3. Students (prune cloud-deleted students within active scope while keeping pending local creations/updates)
         const { data: studentsData, error: stErr } = studentsRes;
-        if (!stErr && studentsData && studentsData.length > 0) {
+        if (shouldPull('students') && !stErr && Array.isArray(studentsData)) {
           const normalizedStudents = studentsData
             .filter((st: any) => !isDeleted(st.id))
             .map((st: any) => ({
