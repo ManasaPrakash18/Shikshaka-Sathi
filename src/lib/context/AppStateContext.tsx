@@ -313,21 +313,39 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }));
 
     let deletedOnCloud = false;
+    const failedIds: string[] = [];
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseClient();
       if (supabase) {
-        try {
-          await supabase.from('assessment_records').delete().in('student_id', ids);
-          await supabase.from('co_curricular_grades').delete().in('student_id', ids);
-          const { error } = await supabase.from('students').delete().in('id', ids);
-          if (!error) deletedOnCloud = true;
-        } catch {}
+        const CHUNK_SIZE = 25;
+        let allChunksSucceeded = true;
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+          const chunk = ids.slice(i, i + CHUNK_SIZE);
+          try {
+            await supabase.from('assessment_records').delete().in('student_id', chunk);
+            await supabase.from('assessments').delete().in('student_id', chunk);
+            await supabase.from('attendance').delete().in('student_id', chunk);
+            await supabase.from('co_curricular_grades').delete().in('student_id', chunk);
+            const { error } = await supabase.from('students').delete().in('id', chunk);
+            if (error) {
+              console.error('[deleteStudentsBatch] Supabase delete error:', error.message);
+              allChunksSucceeded = false;
+              failedIds.push(...chunk);
+            }
+          } catch (err) {
+            console.error('[deleteStudentsBatch] Exception:', err);
+            allChunksSucceeded = false;
+            failedIds.push(...chunk);
+          }
+        }
+        deletedOnCloud = allChunksSucceeded;
       }
     }
 
-    if (!deletedOnCloud) {
+    const idsToEnqueue = deletedOnCloud ? [] : (failedIds.length > 0 ? failedIds : ids);
+    if (idsToEnqueue.length > 0) {
       await syncEngine.enqueueOperations(
-        ids.map((id) => ({
+        idsToEnqueue.map((id) => ({
           idempotency_key: `delete_student_${id}_${Date.now()}`,
           school_id: firstMatch?.school_id || '',
           user_id: 'school_admin',
@@ -359,6 +377,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (supabase) {
         try {
           await supabase.from('assessment_records').delete().eq('student_id', id);
+          await supabase.from('assessments').delete().eq('student_id', id);
+          await supabase.from('attendance').delete().eq('student_id', id);
           await supabase.from('co_curricular_grades').delete().eq('student_id', id);
           await supabase.from('students').delete().eq('id', id);
         } catch {}
