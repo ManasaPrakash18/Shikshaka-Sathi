@@ -339,14 +339,15 @@ class SyncEngine {
                   });
                   if (apiRes.ok) {
                     const json = await apiRes.json();
-                    for (const r of json?.results || []) {
+                    const resList = json?.results || [];
+                    resList.forEach((r: any, idx: number) => {
+                      const matched = failedOps[idx] || failedOps.find((o) => (r.op_id && o.op_id === r.op_id) || (r.idempotency_key && o.idempotency_key === r.idempotency_key));
                       if (r.status === 'SUCCESS') {
-                        const matched = failedOps.find((o) => o.op_id === r.op_id);
                         if (matched) batchRes.syncedIds.add(matched.record_id);
                       } else if (r.error) {
                         apiErrors.push(`students (/api/sync): ${r.error}`);
                       }
-                    }
+                    });
                   } else {
                     apiErrors.push(`students (/api/sync HTTP ${apiRes.status})`);
                   }
