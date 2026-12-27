@@ -56,7 +56,17 @@ export async function GET(req: NextRequest) {
       if (error) {
         return NextResponse.json({ school: null, error: error.message }, { status: 500 });
       }
-      return NextResponse.json({ school: data || null });
+      let adminUser = null;
+      if (data?.id) {
+        const { data: userData } = await client
+          .from('users')
+          .select('*')
+          .eq('school_id', data.id)
+          .eq('role', 'SCHOOL_ADMIN')
+          .maybeSingle();
+        adminUser = userData || null;
+      }
+      return NextResponse.json({ school: data || null, adminUser });
     } catch (err: any) {
       return NextResponse.json({ school: null, error: err?.message || 'Lookup failed' }, { status: 500 });
     }

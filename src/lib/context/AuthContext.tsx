@@ -574,6 +574,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         matchingUser = state.users.find(
           (u) => u.school_id === matchingSchool!.id && u.role === 'SCHOOL_ADMIN'
         );
+        if (!matchingUser && isSupabaseConfigured()) {
+          try {
+            const res = await withTimeout(
+              fetch(`/api/sync?udise=${encodeURIComponent(cleanInput)}`),
+              12000
+            );
+            if (res.ok) {
+              const json = await res.json();
+              if (json?.adminUser) {
+                matchingUser = json.adminUser as User;
+                state.users.push(matchingUser);
+                await erpLocalDB.persistState(state);
+              }
+            }
+          } catch {}
+        }
 
         if (!matchingUser && isSupabaseConfigured()) {
           try {
