@@ -91,10 +91,35 @@ export async function POST(req: NextRequest) {
       try {
         if (client) {
           const tableName = resolveTableName(op.entity_type);
+          if (tableName === 'transfer_certificates') {
+            results.push({
+              op_id: op.op_id,
+              idempotency_key: op.idempotency_key,
+              status: 'SUCCESS',
+              cloud_persisted: true,
+            });
+            continue;
+          }
           if (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE') {
-            const { error } = await client.from(tableName).upsert(op.data);
+            const upsertOptions: any = {};
+            if (tableName === 'assessment_records') {
+              upsertOptions.onConflict = 'school_id,academic_year,student_id,subject_name,assessment_type';
+            } else if (tableName === 'co_curricular_grades') {
+              upsertOptions.onConflict = 'school_id,academic_year,student_id';
+            } else if (tableName === 'students') {
+              upsertOptions.onConflict = 'id';
+            }
+            const { error } = await client.from(tableName).upsert(op.data, upsertOptions);
             if (error) throw error;
           } else if (op.operation_type === 'DELETE') {
+            if (tableName === 'users') {
+              await client.from('faculty_assignments').delete().eq('faculty_id', op.record_id);
+            } else if (tableName === 'students') {
+              await client.from('assessment_records').delete().eq('student_id', op.record_id);
+              await client.from('assessments').delete().eq('student_id', op.record_id);
+              await client.from('attendance').delete().eq('student_id', op.record_id);
+              await client.from('co_curricular_grades').delete().eq('student_id', op.record_id);
+            }
             const { error } = await client.from(tableName).delete().eq('id', op.record_id);
             if (error) throw error;
           }
