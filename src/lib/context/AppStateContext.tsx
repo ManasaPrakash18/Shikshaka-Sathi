@@ -355,6 +355,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           data: { id },
         }))
       );
+      await syncEngine.flushSync();
     }
   };
 
