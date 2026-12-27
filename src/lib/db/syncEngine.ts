@@ -276,7 +276,7 @@ class SyncEngine {
       return { success: true, syncedCount: 0, errors: [] };
     }
 
-    const shouldFullPush = Boolean(options?.fullPush) || !this.hasInitialFullPushDone;
+    const shouldFullPush = Boolean(options?.fullPush);
 
     const runSync = async (): Promise<{ success: boolean; syncedCount: number; errors: string[] }> => {
       this.isSyncing = true;
