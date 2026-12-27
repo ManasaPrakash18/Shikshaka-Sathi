@@ -267,7 +267,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('erp_is_logged_out');
       localStorage.setItem('erp_active_role', userRecord.role);
       localStorage.setItem('erp_active_user', userRecord.id);
-      if (!localStorage.getItem('erp_session_expires_at') && !sessionStorage.getItem('erp_session_expires_at')) {
+      const existingExpiry = Number(localStorage.getItem('erp_session_expires_at') || sessionStorage.getItem('erp_session_expires_at') || 0);
+      if (isAuthenticatingRef.current || !existingExpiry || Date.now() >= existingExpiry) {
         const expiresAt = String(Date.now() + SESSION_DURATION_MS);
         sessionStorage.setItem('erp_session_expires_at', expiresAt);
         localStorage.setItem('erp_session_expires_at', expiresAt);
