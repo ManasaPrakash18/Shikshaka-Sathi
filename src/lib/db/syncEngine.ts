@@ -318,7 +318,38 @@ class SyncEngine {
                 .map((op) => formatForSupabase('students', op.data))
                 .filter((row) => row && row.id);
               const batchRes = await upsertStudentsResilient(client, studentPayloads);
-              errors.push(...batchRes.errors);
+
+              const failedOps = studentUpsertOps.filter((op) => !batchRes.syncedIds.has(op.record_id));
+              if (failedOps.length > 0) {
+                try {
+                  const apiRes = await fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      operations: failedOps.map((op) => ({
+                        op_id: op.op_id,
+                        idempotency_key: op.idempotency_key,
+                        entity_type: op.entity_type,
+                        record_id: op.record_id,
+                        operation_type: op.operation_type,
+                        data: formatForSupabase('students', op.data),
+                      })),
+                    }),
+                  });
+                  if (apiRes.ok) {
+                    const json = await apiRes.json();
+                    for (const r of json?.results || []) {
+                      if (r.status === 'SUCCESS') {
+                        const matched = failedOps.find((o) => o.op_id === r.op_id);
+                        if (matched) batchRes.syncedIds.add(matched.record_id);
+                      }
+                    }
+                  }
+                } catch {}
+              }
+
+              const stillFailed = studentUpsertOps.some((op) => !batchRes.syncedIds.has(op.record_id));
+              if (stillFailed) errors.push(...batchRes.errors);
 
               for (const op of studentUpsertOps) {
                 if (batchRes.syncedIds.has(op.record_id)) {
