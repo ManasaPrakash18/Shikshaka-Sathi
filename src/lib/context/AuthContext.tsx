@@ -405,6 +405,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // Auto-logout when the 8-hour session expires
+  useEffect(() => {
+    if (!currentUser || typeof window === 'undefined') return;
+    const checkExpiry = () => {
+      const expiresAtRaw =
+        sessionStorage.getItem('erp_session_expires_at') || localStorage.getItem('erp_session_expires_at');
+      if (expiresAtRaw && Date.now() >= Number(expiresAtRaw)) {
+        logout();
+      }
+    };
+    const timer = setInterval(checkExpiry, 30000);
+    return () => clearInterval(timer);
+  }, [currentUser]);
+
   const setAcademicYear = (year: string) => {
     setAcademicYearState(year);
     if (typeof window !== 'undefined') {
@@ -1068,6 +1082,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('erp_active_role');
       localStorage.removeItem('erp_active_user');
       localStorage.removeItem('erp_active_school');
+      localStorage.removeItem('erp_session_expires_at');
+      sessionStorage.removeItem('erp_session_expires_at');
     }
   };
 
