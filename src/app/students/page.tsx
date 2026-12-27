@@ -570,6 +570,28 @@ export default function StudentsPage() {
                 ? `ಸಾಮೂಹಿಕ ಬಡ್ತಿ (${selectedStudentIds.length} ಆಯ್ಕೆ)`
                 : `Bulk Promote (${selectedStudentIds.length} Selected)`}
             </button>
+            <button
+              onClick={async () => {
+                if (selectedStudentIds.length === 0) return;
+                const confirmed = window.confirm(
+                  language === 'kn'
+                    ? `ಆಯ್ಕೆಮಾಡಿದ ${selectedStudentIds.length} ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಶಾಶ್ವತವಾಗಿ ಅಳಿಸಲು ಖಚಿತವಾಗಿ ಬಯಸುವಿರಾ?`
+                    : `Are you sure you want to permanently delete ${selectedStudentIds.length} selected student(s)?`
+                );
+                if (!confirmed) return;
+                const ids = [...selectedStudentIds];
+                setSelectedStudentIds([]);
+                for (const id of ids) {
+                  await deleteStudent(id);
+                }
+              }}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-sm cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              {language === 'kn'
+                ? `ಅಳಿಸಿ (${selectedStudentIds.length})`
+                : `Delete Selected (${selectedStudentIds.length})`}
+            </button>
           </div>
         </div>
       )}
@@ -1011,26 +1033,6 @@ export default function StudentsPage() {
                       value={formData.caste_kannada || ''}
                       onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, caste_kannada: val }))}
                       placeholder="ಜಾತಿ (ಕನ್ನಡ)"
-                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Sub-caste</label>
-                    <input
-                      type="text"
-                      value={formData.sub_caste}
-                      onChange={(e) => setFormData({ ...formData, sub_caste: e.target.value })}
-                      className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Sub-caste (Kannada)</label>
-                    <input
-                      type="text"
-                      lang="kn"
-                      value={formData.sub_caste_kannada || ''}
-                      onChange={(e) => handleKannadaChange(e, (val) => setFormData({ ...formData, sub_caste_kannada: val }))}
-                      placeholder="ಉಪಜಾತಿ (ಕನ್ನಡ)"
                       className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
                     />
                   </div>
@@ -1730,7 +1732,6 @@ function ExcelImportModal({
         pen_no: pickStringCell(row, ['PEN ID', 'PEN', 'PEN No', 'pen_no']),
         apaar_id: pickStringCell(row, ['APAAR', 'APAAR ID', 'apaar_id']),
         aadhaar_no: '',
-        sub_caste_kannada: pickStringCell(row, ['Sub Caste (Kannada)', 'Sub-caste (Kannada)', 'Sub Caste Kannada', 'sub_caste_kannada']),
         name,
         name_kannada: nameKannada,
         gender,
@@ -1796,8 +1797,6 @@ function ExcelImportModal({
         'Category': 'SC',
         'Caste': 'Adi Karnataka',
         'Caste (Kannada)': '',
-        'Sub Caste': '',
-        'Sub Caste (Kannada)': '',
         'Father Name': 'Ramaswamy',
         'Father Name (Kannada)': '',
         'Mother Name': 'Lakshmamma',

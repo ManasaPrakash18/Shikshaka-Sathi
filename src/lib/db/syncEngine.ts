@@ -1112,10 +1112,9 @@ class SyncEngine {
           counts.users = usersData.length;
         }
 
-        // 3. Students
+        // 3. Students (prune cloud-deleted students within active scope while keeping pending local creations/updates)
         const { data: studentsData, error: stErr } = studentsRes;
         if (!stErr && studentsData && studentsData.length > 0) {
-          // Map cloud columns (e.g. medium -> medium_of_instruction) to Student interface
           const normalizedStudents = studentsData
             .filter((st: any) => !isDeleted(st.id))
             .map((st: any) => ({
@@ -1126,8 +1125,22 @@ class SyncEngine {
               class_number: Number(st.class_number),
               status: st.status || 'ACTIVE',
             }));
+          const pendingStudentUpsertIds = new Set(
+            (currentState.syncQueue || [])
+              .filter(
+                (op) =>
+                  (op.status === 'PENDING' || op.status === 'FAILED') &&
+                  op.entity_type === 'students' &&
+                  (op.operation_type === 'CREATE' || op.operation_type === 'UPDATE')
+              )
+              .map((op) => op.record_id)
+          );
           const existingIds = new Set(normalizedStudents.map((st: any) => st.id));
-          const kept = currentState.students.filter((st) => !isDeleted(st.id) && !existingIds.has(st.id));
+          const kept = currentState.students.filter((st) => {
+            if (isDeleted(st.id) || existingIds.has(st.id)) return false;
+            const inSyncedScope = !activeSchoolId || st.school_id === activeSchoolId;
+            return !inSyncedScope || pendingStudentUpsertIds.has(st.id);
+          });
           currentState.students = deduplicateStudents([...normalizedStudents, ...kept], true);
           counts.students = normalizedStudents.length;
         }
@@ -1568,7 +1581,6 @@ function formatForSupabase(tableName: string, data: any): any {
       category: clampVarchar(data.category || 'OBC', 20),
       caste: clampNullableVarchar(data.caste, 100),
       caste_kannada: clampNullableVarchar(data.caste_kannada, 100),
-      sub_caste: clampNullableVarchar(data.sub_caste, 100),
       father_name: clampNullableVarchar(data.father_name, 150),
       father_name_kannada: clampNullableVarchar(data.father_name_kannada, 150),
       mother_name: clampNullableVarchar(data.mother_name, 150),

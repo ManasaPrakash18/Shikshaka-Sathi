@@ -48,6 +48,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AUTHORIZED_PLATFORM_ADMIN_EMAIL = 'shikshaka.sathi.cce@gmail.com';
+const SESSION_DURATION_MS = 8 * 60 * 60 * 1000; // 8 hours
 
 export function isAuthorizedPlatformAdmin(user?: Partial<User> | null): boolean {
   return (
@@ -266,6 +267,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('erp_is_logged_out');
       localStorage.setItem('erp_active_role', userRecord.role);
       localStorage.setItem('erp_active_user', userRecord.id);
+      if (!localStorage.getItem('erp_session_expires_at') && !sessionStorage.getItem('erp_session_expires_at')) {
+        const expiresAt = String(Date.now() + SESSION_DURATION_MS);
+        sessionStorage.setItem('erp_session_expires_at', expiresAt);
+        localStorage.setItem('erp_session_expires_at', expiresAt);
+      }
       if (userRecord.role === 'PLATFORM_ADMIN') {
         sessionStorage.removeItem('erp_active_school');
         localStorage.removeItem('erp_active_school');
@@ -277,11 +283,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // 1. Check for active Supabase session first
+    const hydrateFromLocalSession = async () => {
+      if (typeof window === 'undefined') return;
+      const isLoggedOut =
+        sessionStorage.getItem('erp_is_logged_out') === 'true' ||
+        (!sessionStorage.getItem('erp_active_role') && localStorage.getItem('erp_is_logged_out') === 'true');
+      const expiresAtRaw = sessionStorage.getItem('erp_session_expires_at') || localStorage.getItem('erp_session_expires_at');
+      const isExpired = expiresAtRaw ? Date.now() >= Number(expiresAtRaw) : false;
+
+      if (isLoggedOut || isExpired) {
+        if (isExpired) {
+          sessionStorage.setItem('erp_is_logged_out', 'true');
+          localStorage.setItem('erp_is_logged_out', 'true');
+          sessionStorage.removeItem('erp_session_expires_at');
+          localStorage.removeItem('erp_session_expires_at');
+          if (isSupabaseConfigured()) {
+            getSupabaseClient().auth.signOut().catch(() => {});
+          }
+        }
+        setCurrentUser(null);
+        setCurrentSchool(null);
+        return;
+      }
+
+      const savedRole = (sessionStorage.getItem('erp_active_role') || localStorage.getItem('erp_active_role')) as UserRole;
+      const savedUserId = sessionStorage.getItem('erp_active_user') || localStorage.getItem('erp_active_user');
+      const savedSchoolId = sessionStorage.getItem('erp_active_school') || localStorage.getItem('erp_active_school');
+      if (!savedRole || !savedUserId) return;
+
+      const state = await erpLocalDB.loadState();
+      const targetUser =
+        state.users.find((u) => u.id === savedUserId) ||
+        (savedRole === 'PLATFORM_ADMIN' ? state.users.find((u) => isAuthorizedPlatformAdmin(u)) : undefined);
+      if (targetUser) {
+        setCurrentUser(targetUser);
+        if (targetUser.role !== 'PLATFORM_ADMIN' && (savedSchoolId || targetUser.school_id)) {
+          const sch = state.schools.find((s) => s.id === (savedSchoolId || targetUser.school_id));
+          if (sch) setCurrentSchool(sch);
+        } else {
+          setCurrentSchool(null);
+        }
+      }
+    };
+
+    hydrateFromLocalSession();
+
+    // 1. Check for active Supabase session
     if (isSupabaseConfigured()) {
       getCurrentSession().then((session) => {
         if (session) {
-          syncSupabaseSession(session);
+          const expiresAtRaw =
+            typeof window !== 'undefined'
+              ? sessionStorage.getItem('erp_session_expires_at') || localStorage.getItem('erp_session_expires_at')
+              : null;
+          if (!expiresAtRaw || Date.now() < Number(expiresAtRaw)) {
+            syncSupabaseSession(session);
+          }
         }
       });
 
