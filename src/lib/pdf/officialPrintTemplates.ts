@@ -712,7 +712,7 @@ export function getOfficialProgressCardHTML(
     html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; }
     body { width: 100%; height: 284mm; max-height: 284mm; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .pc-card { width: 194mm; max-width: 194mm; height: auto; margin: 0 auto; border: 1.2px solid #555; padding: 4mm; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-inside: avoid; break-inside: avoid; }
-    .pc-card > h2 { text-align: center; width: 100%; margin: 0 0 1mm; font-size: 14px; line-height: 1.1; font-weight: 800; }
+    .pc-card > h2 { text-align: center; width: 100%; margin: 0 0 1mm; font-size: 18px; line-height: 1.2; font-weight: 800; }
     .pc-card > h3 { text-align: center; width: 100%; margin: 0 0 1.5mm; font-size: 12.5px; font-weight: 700; color: #1e3a8a; }
     .pc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin: 1mm 0 2mm; font-size: 10px; line-height: 1.2; border: 1px solid #94a3b8; padding: 1.5mm 2.5mm; border-radius: 4px; background: #f8fafc; }
     .pc-meta b { font-weight: 700; }
