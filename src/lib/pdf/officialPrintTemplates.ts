@@ -366,7 +366,16 @@ export function getOfficialBilingualCertificateHTML(
   const knMother = student.mother_name_kannada || student.mother_name;
   const enMother = student.mother_name;
 
-  const knCaste = student.caste_kannada || student.caste || 'ಸಾಮಾನ್ಯ';
+  const knCasteMap: Record<string, string> = {
+    kurub: 'ಕುರುಬ', kuruba: 'ಕುರುಬ', lingayat: 'ಲಿಂಗಾಯತ', vokkaliga: 'ಒಕ್ಕಲಿಗ',
+    'adi karnataka': 'ಆದಿ ಕರ್ನಾಟಕ', valmiki: 'ವಾಲ್ಮೀಕಿ', brahmin: 'ಬ್ರಾಹ್ಮಣ',
+    maratha: 'ಮರಾಠ', muslim: 'ಮುಸ್ಲಿಂ', christian: 'ಕ್ರಿಶ್ಚಿಯನ್', idiga: 'ಈಡಿಗ',
+    vishwakarma: 'ವಿಶ್ವಕರ್ಮ', devanga: 'ದೇವಾಂಗ', bhovi: 'ಭೋವಿ', lambani: 'ಲಂಬಾಣಿ',
+    banjara: 'ಬಂಜಾರ', naik: 'ನಾಯಕ', golla: 'ಗೊಲ್ಲ', madivala: 'ಮಡಿವಾಳ',
+    kumbara: 'ಕುಂಬಾರ', badiger: 'ಬಡಿಗೇರ', kammara: 'ಕಮ್ಮಾರ',
+  };
+  const knCaste = student.caste_kannada?.trim()
+    || (student.caste ? (knCasteMap[student.caste.trim().toLowerCase()] || getLocationName(student.caste, 'kn')) : 'ಸಾಮಾನ್ಯ');
   const enCaste = student.caste || 'General';
 
   const knBirthPlace = student.place_of_birth_kannada || student.place_of_birth || school.taluk;
