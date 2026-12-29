@@ -158,7 +158,38 @@ export function getOfficialTransferCertificateHTML(
     return v;
   };
 
-  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', (isKn ? (student.caste_kannada || getLocationName(student.caste, 'kn')) : student.caste) || (isKn ? 'ಸಾಮಾನ್ಯ' : 'General')));
+  const knCaste = (v?: string, kn?: string) => {
+    if (kn && kn.trim()) return kn.trim();
+    if (!v || !v.trim()) return 'ಸಾಮಾನ್ಯ';
+    const l = v.trim().toLowerCase();
+    const casteMap: Record<string, string> = {
+      kurub: 'ಕುರುಬ',
+      kuruba: 'ಕುರುಬ',
+      lingayat: 'ಲಿಂಗಾಯತ',
+      vokkaliga: 'ಒಕ್ಕಲಿಗ',
+      'adi karnataka': 'ಆದಿ ಕರ್ನಾಟಕ',
+      valmiki: 'ವಾಲ್ಮೀಕಿ',
+      brahmin: 'ಬ್ರಾಹ್ಮಣ',
+      maratha: 'ಮರಾಠ',
+      muslim: 'ಮುಸ್ಲಿಂ',
+      christian: 'ಕ್ರಿಶ್ಚಿಯನ್',
+      idiga: 'ಈಡಿಗ',
+      vishwakarma: 'ವಿಶ್ವಕರ್ಮ',
+      devanga: 'ದೇವಾಂಗ',
+      bhovi: 'ಭೋವಿ',
+      lambani: 'ಲಂಬಾಣಿ',
+      banjara: 'ಬಂಜಾರ',
+      naik: 'ನಾಯಕ',
+      golla: 'ಗೊಲ್ಲ',
+      madivala: 'ಮಡಿವಾಳ',
+      kumbara: 'ಕುಂಬಾರ',
+      badiger: 'ಬಡಿಗೇರ',
+      kammara: 'ಕಮ್ಮಾರ',
+    };
+    return casteMap[l] || getLocationName(v, 'kn');
+  };
+
+  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', isKn ? knCaste(student.caste, student.caste_kannada) : (student.caste || 'General')));
   rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', getLocationName(student.sub_caste, lang, student.sub_caste_kannada) || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', isKn ? (knCatMap[student.category] || student.category) : student.category));
   rows += row(field(isKn ? '15. ತಂದೆಯ ಹೆಸರು :' : '15. Father Name :', getFatherName(student, lang)), field(isKn ? 'ತಾಯಿಯ ಹೆಸರು :' : 'Mother Name :', getMotherName(student, lang)));
   rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', isKn ? knPromoted(tc.whether_promoted) : tc.whether_promoted));
@@ -247,7 +278,7 @@ export function getOfficialTransferCertificateHTML(
     .qr { text-align: center; font-size: 8.5px; }
     .qr img { width: 25mm; height: 25mm; border: 1px solid #555; padding: 2px; display: block; margin: 0 auto 2px; }
     .note { font-size: 8.5px; text-align: justify; line-height: 1.2; }
-    .sigonly { display: flex; justify-content: flex-end; margin-top: 26px; font-size: 9.8px; font-weight: 700; }
+    .sigonly { display: flex; justify-content: flex-end; margin-top: 44px; font-size: 9.8px; font-weight: 700; }
     .sig { width: 66mm; text-align: center; border-top: 1.2px solid #333; padding-top: 3px; }
     @media print {
       body { width: 210mm; }
@@ -630,8 +661,8 @@ export function getOfficialProgressCardHTML(
   const resultText = pct === null
     ? (isKn ? 'ಅಪೂರ್ಣ' : 'Incomplete')
     : pct >= 35
-    ? (isKn ? 'ಉತ್ತೀರ್ಣ (Pass)' : 'Passed')
-    : (isKn ? 'ಸುಧಾರಣೆ ಅಗತ್ಯ' : 'Needs Improvement');
+      ? (isKn ? 'ಉತ್ತೀರ್ಣ (Pass)' : 'Passed')
+      : (isKn ? 'ಸುಧಾರಣೆ ಅಗತ್ಯ' : 'Needs Improvement');
 
   const bodyInner = `
   <div class="pc-card">
@@ -725,7 +756,7 @@ export function getOfficialProgressCardHTML(
     .pc-table-910 th, .pc-table-910 td { padding: 1.8mm 0.15mm !important; font-size: 7px !important; line-height: 1.08 !important; }
     .pc-table-910 th:first-child, .pc-table-910 td:first-child { width: 16% !important; }
     .pc-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin-top: 2mm; padding: 1.5mm 2.5mm; font-size: 10px; font-weight: 700; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; }
-    .pc-sign { display: flex; justify-content: space-between; margin-top: 12mm; padding-top: 2mm; font-size: 10px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
+    .pc-sign { display: flex; justify-content: space-between; margin-top: 24mm; padding-top: 2mm; font-size: 10px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
     @media print {
       html, body { width: 210mm; height: 297mm; overflow: hidden; margin: 0 !important; padding: 0 !important; }
       .pc-card { width: 194mm !important; height: 282mm !important; max-height: 282mm !important; overflow: hidden !important; page-break-after: avoid !important; break-after: avoid-page !important; }
@@ -1050,8 +1081,8 @@ export function getStudentCorrectionCertificateHTML(
 
     <div class="intro-p">
       ${isKn
-        ? `ಮೇಲ್ಕಂಡ ಆದೇಶ ಸಂಖ್ಯೆ ಹಾಗೂ ಸಕ್ಷಮ ಪ್ರಾಧಿಕಾರದ ನಿರ್ದೇಶನದಂತೆ, ಶಾಲಾ ದಾಖಲಾತಿ ವಹಿಯಲ್ಲಿ ಮತ್ತು ಕರ್ನಾಟಕ SATS ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಈ ಕೆಳಕಂಡ ಬದಲಾವಣೆಗಳನ್ನು ಅಧಿಕೃತವಾಗಿ ದಾಖಲಿಸಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ.`
-        : `Pursuant to the official order specified above and authorization of the Competent Authority, the following corrections have been officially effected in the School General Register and SATS database.`}
+      ? `ಮೇಲ್ಕಂಡ ಆದೇಶ ಸಂಖ್ಯೆ ಹಾಗೂ ಸಕ್ಷಮ ಪ್ರಾಧಿಕಾರದ ನಿರ್ದೇಶನದಂತೆ, ಶಾಲಾ ದಾಖಲಾತಿ ವಹಿಯಲ್ಲಿ ಮತ್ತು ಕರ್ನಾಟಕ SATS ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಈ ಕೆಳಕಂಡ ಬದಲಾವಣೆಗಳನ್ನು ಅಧಿಕೃತವಾಗಿ ದಾಖಲಿಸಿ ದೃಢೀಕರಿಸಲಾಗಿದೆ.`
+      : `Pursuant to the official order specified above and authorization of the Competent Authority, the following corrections have been officially effected in the School General Register and SATS database.`}
     </div>
 
     <table class="corr-table">
@@ -1072,8 +1103,8 @@ export function getStudentCorrectionCertificateHTML(
     <div class="cert-box">
       <p>
         ${isKn
-          ? 'ಈ ಪ್ರಮಾಣ ಪತ್ರದಲ್ಲಿ ನಮೂದಿಸಿರುವ ತಿದ್ದುಪಡಿಗಳು ಶಾಲೆಯ ಮೂಲ ಸತ್ಯಾಪಿತ ದಾಖಲೆಗಳು ಮತ್ತು ಸಂಬಂಧಪಟ್ಟ ಪ್ರಾಧಿಕಾರದ ಲಿಖಿತ ಆದೇಶಕ್ಕೆ ಅನುಗುಣವಾಗಿರುತ್ತವೆ ಎಂದು ಪ್ರಮಾಣೀಕರಿಸಲಾಗಿದೆ.'
-          : 'Certified that the corrections listed above have been verified with primary official documents and administrative orders and permanently recorded in the school registry.'}
+      ? 'ಈ ಪ್ರಮಾಣ ಪತ್ರದಲ್ಲಿ ನಮೂದಿಸಿರುವ ತಿದ್ದುಪಡಿಗಳು ಶಾಲೆಯ ಮೂಲ ಸತ್ಯಾಪಿತ ದಾಖಲೆಗಳು ಮತ್ತು ಸಂಬಂಧಪಟ್ಟ ಪ್ರಾಧಿಕಾರದ ಲಿಖಿತ ಆದೇಶಕ್ಕೆ ಅನುಗುಣವಾಗಿರುತ್ತವೆ ಎಂದು ಪ್ರಮಾಣೀಕರಿಸಲಾಗಿದೆ.'
+      : 'Certified that the corrections listed above have been verified with primary official documents and administrative orders and permanently recorded in the school registry.'}
       </p>
     </div>
 
