@@ -104,18 +104,72 @@ export function getOfficialTransferCertificateHTML(
   rows += row(field(isKn ? '5. ಹುಟ್ಟಿದ ಸ್ಥಳ :' : '5. Place of Birth :', getLocationName(student.place_of_birth, lang, student.place_of_birth_kannada)), field(isKn ? '6. ತಾಲೂಕು :' : '6. Taluk :', getLocationName(student.taluk || school.taluk, lang, student.taluk_kannada || school.taluk_kannada)));
   rows += row(field(isKn ? '7. ಜಿಲ್ಲೆ :' : '7. District :', getLocationName(student.district || school.district, lang, student.district_kannada || school.district_kannada)), field(isKn ? '8. ರಾಜ್ಯ :' : '8. State :', isKn ? 'ಕರ್ನಾಟಕ' : (student.state || 'Karnataka')));
   rows += row(field(isKn ? '9. ಲಿಂಗ :' : '9. Sex :', isKn ? (student.gender === 'BOY' ? 'ಬಾಲಕ' : 'ಬಾಲಕಿ') : student.gender), field(isKn ? '10. ರಾಷ್ಟ್ರೀಯತೆ :' : '10. Nationality :', isKn ? 'ಭಾರತೀಯ' : (student.nationality || 'Indian')));
-  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', getLocationName(student.caste, lang, student.caste_kannada) || (isKn ? 'ಸಾಮಾನ್ಯ' : 'General')));
-  rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', getLocationName(student.sub_caste, lang, student.sub_caste_kannada) || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', student.category));
+  const knCatMap: Record<string, string> = {
+    SC: 'ಪರಿಶಿಷ್ಟ ಜಾತಿ (SC)',
+    ST: 'ಪರಿಶಿಷ್ಟ ಪಂಗಡ (ST)',
+    OBC: 'ಇತರೆ ಹಿಂದುಳಿದ ವರ್ಗ (OBC)',
+    GM: 'ಸಾಮಾನ್ಯ (GM)',
+    'Cat-1': 'ಪ್ರವರ್ಗ-1',
+    C1: 'ಪ್ರವರ್ಗ-1',
+    '2A': 'ಪ್ರವರ್ಗ-2A',
+    '2B': 'ಪ್ರವರ್ಗ-2B',
+    '3A': 'ಪ್ರವರ್ಗ-3A',
+    '3B': 'ಪ್ರವರ್ಗ-3B',
+  };
+  const knPromoted = (v?: string) => {
+    if (!v) return '-';
+    const l = v.toLowerCase();
+    if (l.includes('not promoted') || l.includes('retained') || l.startsWith('no')) return 'ಇಲ್ಲ, ಅದೇ ತರಗತಿಯಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ (ಬಡ್ತಿ ಇಲ್ಲ)';
+    if (l.startsWith('yes') || l.includes('promoted')) return 'ಹೌದು, ಮುಂದಿನ ತರಗತಿಗೆ ಬಡ್ತಿ ನೀಡಲಾಗಿದೆ';
+    return v;
+  };
+  const knMedium = (v?: string) => {
+    const l = (v || 'Kannada').toLowerCase();
+    if (l.includes('kannada')) return 'ಕನ್ನಡ';
+    if (l.includes('english')) return 'ಇಂಗ್ಲಿಷ್';
+    if (l.includes('urdu')) return 'ಉರ್ದು';
+    if (l.includes('marathi')) return 'ಮರಾಠಿ';
+    if (l.includes('hindi')) return 'ಹಿಂದಿ';
+    return v || 'ಕನ್ನಡ';
+  };
+  const knFees = (v?: string) => {
+    if (!v) return 'ಹೌದು';
+    const l = v.toLowerCase();
+    if (l.startsWith('yes') || l.includes('cleared')) return 'ಹೌದು, ಎಲ್ಲಾ ಶಾಲಾ ಶುಲ್ಕವನ್ನು ಪಾವತಿಸಲಾಗಿದೆ';
+    if (l.startsWith('no')) return 'ಇಲ್ಲ';
+    return v;
+  };
+  const knConcession = (v?: string) => {
+    if (!v || v === '-' || v.toLowerCase() === 'none') return 'ಯಾವುದೂ ಇಲ್ಲ';
+    if (v.toLowerCase().includes('government')) return 'ಸರ್ಕಾರಿ ಶುಲ್ಕ ವಿನಾಯಿತಿ';
+    return v;
+  };
+  const knScholarship = (v?: string) => {
+    if (!v || v === '-' || v.toLowerCase() === 'none') return 'ಯಾವುದೂ ಇಲ್ಲ';
+    if (v.toLowerCase().includes('vidyasiri')) return 'ಕರ್ನಾಟಕ ವಿದ್ಯಾಸಿರಿ ವಿದ್ಯಾರ್ಥಿವೇತನ';
+    return v;
+  };
+  const knMedical = (v?: string) => {
+    if (!v || v.toLowerCase().includes('normal') || v.toLowerCase().includes('fit')) return 'ಸಾಮಾನ್ಯ / ಆರೋಗ್ಯಕರ';
+    return v;
+  };
+  const knBehaviour = (v?: string) => {
+    if (!v || v.toLowerCase().includes('good')) return 'ಉತ್ತಮ ಮತ್ತು ತೃಪ್ತಿಕರವಾಗಿದೆ';
+    return v;
+  };
+
+  rows += row(field(isKn ? '11. ಧರ್ಮ :' : '11. Religion :', isKn ? getLocationName(student.religion || 'Hindu', 'kn') : (student.religion || 'Hindu')), field(isKn ? '12. ಜಾತಿ :' : '12. Caste :', (isKn ? (student.caste_kannada || getLocationName(student.caste, 'kn')) : student.caste) || (isKn ? 'ಸಾಮಾನ್ಯ' : 'General')));
+  rows += row(field(isKn ? '13. ಉಪಜಾತಿ :' : '13. Sub Caste :', getLocationName(student.sub_caste, lang, student.sub_caste_kannada) || '-'), field(isKn ? '14. ವರ್ಗ :' : '14. Category :', isKn ? (knCatMap[student.category] || student.category) : student.category));
   rows += row(field(isKn ? '15. ತಂದೆಯ ಹೆಸರು :' : '15. Father Name :', getFatherName(student, lang)), field(isKn ? 'ತಾಯಿಯ ಹೆಸರು :' : 'Mother Name :', getMotherName(student, lang)));
-  rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', tc.whether_promoted));
+  rows += row(field(isKn ? '16. ಪರಿಶಿಷ್ಟ ಜಾತಿ / ಪಂಗಡಕ್ಕೆ ಸೇರಿದವರೇ? :' : '16. Belongs to SC/ST? :', student.category === 'SC' || student.category === 'ST' ? (isKn ? 'ಹೌದು' : 'Yes') : (isKn ? 'ಇಲ್ಲ' : 'No')), field(isKn ? '17. ಮುಂದಿನ ತರಗತಿಗೆ ಅರ್ಹರಾಗಿರುವರೇ? :' : '17. Qualified for Promotion? :', isKn ? knPromoted(tc.whether_promoted) : tc.whether_promoted));
   rows += full(field(isKn ? '18. ಜನ್ಮ ದಿನಾಂಕ :' : '18. Date of Birth :', student.dob));
-  rows += row(field(isKn ? '19. ಶಾಲೆ ಬಿಟ್ಟಾಗ ಓದುತ್ತಿದ್ದ ತರಗತಿ :' : '19. Standard Leaving :', isKn ? `${student.class_number} ನೇ ತರಗತಿ` : `Class ${student.class_number}`), field(isKn ? '20. ಬೋಧನಾ ಮಾಧ್ಯಮ :' : '20. Medium :', student.medium_of_instruction || 'Kannada'));
-  rows += row(field(isKn ? '21. ದಾಖಲಾದ ದಿನಾಂಕ :' : '21. Admission Date :', student.admission_date || '-'), field(isKn ? '22. ಶುಲ್ಕ ಬಾಕಿ ಪಾವತಿಸಿರುವರೇ? :' : '22. Fees Dues Paid? :', tc.whether_fees_paid));
-  rows += row(field(isKn ? '23. ಶುಲ್ಕ ವಿನಾಯಿತಿ :' : '23. Fee Concession :', tc.fee_discount || '-'), field(isKn ? '24. ವಿದ್ಯಾರ್ಥಿವೇತನ :' : '24. Scholarship :', tc.scholarship || '-'));
-  rows += row(field(isKn ? '25. ವೈದ್ಯಕೀಯ ಪರೀಕ್ಷೆ ಮಾಡಲಾಗಿದೆಯೇ? :' : '25. Medical Examined? :', tc.medical_test_info || 'Normal / Fit'), field(isKn ? '26. ಕೊನೆಯ ಹಾಜರಾತಿ ದಿನಾಂಕ :' : '26. Last Attendance Date :', tc.last_attendance_date || '-'));
+  rows += row(field(isKn ? '19. ಶಾಲೆ ಬಿಟ್ಟಾಗ ಓದುತ್ತಿದ್ದ ತರಗತಿ :' : '19. Standard Leaving :', isKn ? `${student.class_number} ನೇ ತರಗತಿ` : `Class ${student.class_number}`), field(isKn ? '20. ಬೋಧನಾ ಮಾಧ್ಯಮ :' : '20. Medium :', isKn ? knMedium(student.medium_of_instruction) : (student.medium_of_instruction || 'Kannada')));
+  rows += row(field(isKn ? '21. ದಾಖಲಾದ ದಿನಾಂಕ :' : '21. Admission Date :', student.admission_date || '-'), field(isKn ? '22. ಶುಲ್ಕ ಬಾಕಿ ಪಾವತಿಸಿರುವರೇ? :' : '22. Fees Dues Paid? :', isKn ? knFees(tc.whether_fees_paid) : tc.whether_fees_paid));
+  rows += row(field(isKn ? '23. ಶುಲ್ಕ ವಿನಾಯಿತಿ :' : '23. Fee Concession :', isKn ? knConcession(tc.fee_discount) : (tc.fee_discount || '-')), field(isKn ? '24. ವಿದ್ಯಾರ್ಥಿವೇತನ :' : '24. Scholarship :', isKn ? knScholarship(tc.scholarship) : (tc.scholarship || '-')));
+  rows += row(field(isKn ? '25. ವೈದ್ಯಕೀಯ ಪರೀಕ್ಷೆ ಮಾಡಲಾಗಿದೆಯೇ? :' : '25. Medical Examined? :', isKn ? knMedical(tc.medical_test_info) : (tc.medical_test_info || 'Normal / Fit')), field(isKn ? '26. ಕೊನೆಯ ಹಾಜರಾತಿ ದಿನಾಂಕ :' : '26. Last Attendance Date :', tc.last_attendance_date || '-'));
   rows += row(field(isKn ? '27. ವರ್ಗಾವಣೆ ಪ್ರಮಾಣ ಪತ್ರಕ್ಕಾಗಿ ಅರ್ಜಿ ಸಲ್ಲಿಸಿದ ದಿನಾಂಕ :' : '27. TC Application Date :', tc.tc_application_date || tc.tc_issue_date), field(isKn ? '28. ವರ್ಗಾವಣೆ ಪ್ರಮಾಣ ಪತ್ರ ನೀಡಿದ ದಿನಾಂಕ :' : '28. TC Issue Date :', tc.tc_issue_date));
   rows += row(field(isKn ? '29. ಶಾಲೆ ನಡೆದ ಒಟ್ಟು ದಿನಗಳ ಸಂಖ್ಯೆ :' : '29. Total Working Days :', tc.total_working_days), field(isKn ? '30. ವಿದ್ಯಾರ್ಥಿಯು ಹಾಜರಾದ ಒಟ್ಟು ದಿನಗಳ ಸಂಖ್ಯೆ :' : '30. Days Attended :', tc.days_attended));
-  rows += full(field(isKn ? '31. ಶೀಲ ಮತ್ತು ಚಾರಿತ್ರ್ಯ :' : '31. Character & Conduct :', tc.behaviour || (isKn ? 'ಉತ್ತಮವಾಗಿದೆ' : 'Good')));
+  rows += full(field(isKn ? '31. ಶೀಲ ಮತ್ತು ಚಾರಿತ್ರ್ಯ :' : '31. Character & Conduct :', isKn ? knBehaviour(tc.behaviour) : (tc.behaviour || 'Good')));
   rows += row(field(isKn ? '32. SATS ಸಂಖ್ಯೆ :' : '32. SATS No. :', student.sats_no || '-'), field(isKn ? '33. PEN ID ಸಂಖ್ಯೆ :' : '33. PEN ID Number :', student.pen_no || '-'));
   rows += row(field(isKn ? '34. APAAR ID ಸಂಖ್ಯೆ :' : '34. APAAR ID Number :', student.apaar_id || '-'), field(isKn ? '35. ವಿದ್ಯಾರ್ಥಿ ಆಧಾರ್ :' : '35. Student Aadhaar :', student.aadhaar_no ? `XXXX-XXXX-${student.aadhaar_no.slice(-4)}` : '-'));
 
@@ -193,7 +247,7 @@ export function getOfficialTransferCertificateHTML(
     .qr { text-align: center; font-size: 8.5px; }
     .qr img { width: 25mm; height: 25mm; border: 1px solid #555; padding: 2px; display: block; margin: 0 auto 2px; }
     .note { font-size: 8.5px; text-align: justify; line-height: 1.2; }
-    .sigonly { display: flex; justify-content: flex-end; margin-top: 6px; font-size: 9.8px; font-weight: 700; }
+    .sigonly { display: flex; justify-content: flex-end; margin-top: 26px; font-size: 9.8px; font-weight: 700; }
     .sig { width: 66mm; text-align: center; border-top: 1.2px solid #333; padding-top: 3px; }
     @media print {
       body { width: 210mm; }
@@ -657,7 +711,7 @@ export function getOfficialProgressCardHTML(
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: "Noto Sans Kannada", "Nirmala UI", Arial, sans-serif; }
     body { width: 100%; height: 284mm; max-height: 284mm; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .pc-card { width: 194mm; max-width: 194mm; height: 282mm; max-height: 282mm; margin: 0 auto; border: 1.2px solid #555; padding: 3.5mm 3.5mm 16mm; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-inside: avoid; break-inside: avoid; }
+    .pc-card { width: 194mm; max-width: 194mm; height: auto; margin: 0 auto; border: 1.2px solid #555; padding: 4mm; display: flex; flex-direction: column; overflow: hidden; position: relative; background: #fff; box-sizing: border-box; page-break-inside: avoid; break-inside: avoid; }
     .pc-card > h2 { text-align: center; width: 100%; margin: 0 0 1mm; font-size: 14px; line-height: 1.1; font-weight: 800; }
     .pc-card > h3 { text-align: center; width: 100%; margin: 0 0 1.5mm; font-size: 12.5px; font-weight: 700; color: #1e3a8a; }
     .pc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin: 1mm 0 2mm; font-size: 10px; line-height: 1.2; border: 1px solid #94a3b8; padding: 1.5mm 2.5mm; border-radius: 4px; background: #f8fafc; }
@@ -671,7 +725,7 @@ export function getOfficialProgressCardHTML(
     .pc-table-910 th, .pc-table-910 td { padding: 1.8mm 0.15mm !important; font-size: 7px !important; line-height: 1.08 !important; }
     .pc-table-910 th:first-child, .pc-table-910 td:first-child { width: 16% !important; }
     .pc-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 5mm; margin-top: 2mm; padding: 1.5mm 2.5mm; font-size: 10px; font-weight: 700; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; }
-    .pc-sign { display: flex; justify-content: space-between; position: absolute; left: 3.5mm; right: 3.5mm; bottom: 3.5mm; margin: 0; padding-top: 1.5mm; font-size: 10px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
+    .pc-sign { display: flex; justify-content: space-between; margin-top: 12mm; padding-top: 2mm; font-size: 10px; font-weight: 700; background: #fff; border-top: 1px solid #64748b; }
     @media print {
       html, body { width: 210mm; height: 297mm; overflow: hidden; margin: 0 !important; padding: 0 !important; }
       .pc-card { width: 194mm !important; height: 282mm !important; max-height: 282mm !important; overflow: hidden !important; page-break-after: avoid !important; break-after: avoid-page !important; }
