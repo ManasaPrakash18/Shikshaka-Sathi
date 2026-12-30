@@ -202,12 +202,32 @@ export default function LoginPortal() {
     await erpLocalDB.persistState(state);
     const schoolId = newSchoolId;
 
-    // Also persist to Supabase schools table if online
+    // Also persist to Supabase schools table if online (fallback to /api/sync for RLS)
     if (isSupabaseConfigured()) {
+      let savedSchool = false;
       try {
         const client = getSupabaseClient();
-        await client.from('schools').upsert(newSchool);
+        const { error } = await client.from('schools').upsert(newSchool);
+        if (!error) savedSchool = true;
       } catch {}
+      if (!savedSchool) {
+        try {
+          await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              operations: [{
+                op_id: `reg_school_${newSchool.id}_${Date.now()}`,
+                idempotency_key: `reg_school_${newSchool.id}`,
+                entity_type: 'school',
+                record_id: newSchool.id,
+                operation_type: 'CREATE',
+                data: newSchool,
+              }],
+            }),
+          });
+        } catch {}
+      }
     }
 
     const res = await signUpWithSupabase(hmAuthEmail, signUpPassword, {
