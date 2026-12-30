@@ -1166,6 +1166,19 @@ class SyncEngine {
         scopedSelect('school_achievements'),
       ]);
 
+      if (schoolsRes.error || !schoolsRes.data || schoolsRes.data.length === 0) {
+        try {
+          const apiRes = await fetch('/api/sync?scope=platform_admin');
+          if (apiRes.ok) {
+            const json = await apiRes.json();
+            if (Array.isArray(json?.schools) && json.schools.length > 0) {
+              schoolsRes.data = json.schools;
+              schoolsRes.error = null;
+            }
+          }
+        } catch {}
+      }
+
       await erpLocalDB.updateState((latestState) => {
         const currentState: ERPStorageState = { ...latestState };
         const deletedIds = getDeletedRecordIds();

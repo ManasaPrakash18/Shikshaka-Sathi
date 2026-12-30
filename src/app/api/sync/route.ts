@@ -49,6 +49,22 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  const scope = req.nextUrl.searchParams.get('scope')?.trim();
+  if (scope === 'platform_admin') {
+    try {
+      const { data: schools, error } = await client
+        .from('schools')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        return NextResponse.json({ schools: [], error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ schools: schools || [] });
+    } catch (err: any) {
+      return NextResponse.json({ schools: [], error: err?.message || 'Lookup failed' }, { status: 500 });
+    }
+  }
+
   const udise = req.nextUrl.searchParams.get('udise')?.trim();
   if (udise) {
     try {
